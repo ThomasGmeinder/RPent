@@ -161,10 +161,10 @@ look_at_m = [0.0, 0.0, 0.22]
 fisheye_field_deg = 172.52
 depth = false
 
-# The scene of the demo "Sorting Dishes After a Goal Change": the dishes stand
-# in front of the right arm, the wire basket between the arms, the cups
-# between the basket and the right arm, and the cardboard box on the +y side
-# of the basket. The colours are the ones the rig's D455 recorded.
+# The scene of the demo "Sorting Dishes After a Goal Change": the wire basket
+# between the arms, the blue plate and the cups beside it on the right arm's
+# side, and the cardboard box on the +y side of the basket. The colours are
+# the ones the rig's D455 recorded.
 [[objects]]
 name = "basket"
 kind = "basket"
@@ -189,7 +189,13 @@ z_above_table_m = 0.006
 name = "blue_plate"
 kind = "plate"
 color = [0.40, 0.63, 0.86]
-pos_m = [0.56, 0.10]
+# measured in the video of the demo (real-world-demo01.mp4, 0.9 s, before
+# Pi0.5 grasps the plate): the plate lies against the basket's end on the
+# right arm's side, under the basket's handle, and the pink cup stands 0.13 m
+# from its middle. On the table that is 0.31 m from the basket's middle,
+# 0.16 m towards the arms and 0.26 m towards the right arm, read to 0.05 m;
+# the plate's rim (154 px across) is the scale.
+pos_m = [0.46, 0.36]
 
 [[objects]]
 name = "green_plate"

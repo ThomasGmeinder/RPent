@@ -282,7 +282,9 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     pinhole camera of 90 degrees does not show it at all.
     """
     directory, _ = world
-    simlink.command(directory, "reset_objects")
+    # The plate is put in front of the right arm for this check: there both
+    # wrist cameras see all of it, far from their axes, past the cups.
+    simlink.command(directory, "reset_objects", poses={"blue_plate": [0.56, 0.10, 0.0]})
     simlink.command(directory, "wait_objects_at_rest")
     plate = simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"]
     model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
@@ -318,20 +320,31 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     edge_row, edge_col = np.nonzero(blue & ~inside)
     mesh = ET.parse(directory / "scene.xml").getroot().find(".//asset/mesh[@name='blue_plate']")
     vertices = np.array(mesh.get("vertex").split(), dtype=float).reshape(-1, 3)
-    rim_r, height = np.hypot(vertices[:, 0], vertices[:, 1]).max(), vertices[:, 2].max()
+    radius, z = np.hypot(vertices[:, 0], vertices[:, 1]), vertices[:, 2]
+    rim_r, height = radius.max(), z.max()
+    # The outline is the rim where the camera looks over it, and the wall
+    # below the rim on the camera's side; the wall is checked halfway up.
+    wall_r = radius[np.abs(z - height / 2) < 0.006].max()
     checked = 0
     for turn in np.arange(12) * math.pi / 6:
-        rim = np.array(plate) + (rim_r * math.cos(turn), rim_r * math.sin(turn), height)
-        col, row, angle = pixel(rim)
+        outward = np.array([math.cos(turn), math.sin(turn), 0.0])
+        col, row, angle = pixel(np.array(plate) + rim_r * outward + (0, 0, height))
         if angle > renderer.FISHEYE_SOURCE_FOVY_DEG / 2 - 1.5:
             continue  # at the black border beyond the source render
         checked += 1
-        assert np.hypot(edge_col - col, edge_row - row).min() <= 3, (name, angle)
+        wall_col, wall_row, _ = pixel(np.array(plate) + wall_r * outward + (0, 0, height / 2))
+        off = min(
+            np.hypot(edge_col - col, edge_row - row).min(),
+            np.hypot(edge_col - wall_col, edge_row - wall_row).min(),
+        )
+        assert off <= 3, (name, angle)
     assert checked >= 6
     # The focal lengths are pixels per radian at the picture's centre.
     assert intrinsics["fx"] == pytest.approx(320 / (math.radians(field) / 2))
     assert intrinsics["fy"] == pytest.approx(240 / (math.radians(field) / 2))
     assert "kannala_brandt4" in intrinsics["distortion_model"]
+    simlink.command(directory, "reset_objects")
+    simlink.command(directory, "wait_objects_at_rest")
 
 
 def test_fisheye_camera_has_no_depth():
@@ -520,7 +533,11 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         radius, z = np.hypot(vertices[:, 0], vertices[:, 1]), vertices[:, 2]
         height, rim = z.max(), radius.max()
         foot = radius[z < 1e-6].max()
-        assert 0.035 <= height <= 0.050, spec["name"]
+        # 0.15 of the rim across, as measured on the blue plate in the video's
+        # frame at 0.9 s: 31 mm for a rim of 200 mm, read to 4 mm.
+        assert height == pytest.approx(0.031, abs=0.004), spec["name"]
+        assert 2 * rim == pytest.approx(0.200, abs=0.004), spec["name"]
+        assert foot / rim == pytest.approx(0.62, abs=0.03), spec["name"]
         # Halfway up, the wall has covered more than three quarters of the way
         # from the foot out to the rim.
         halfway = radius[np.abs(z - height / 2) < 0.006].max()
@@ -528,6 +545,27 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         # The wall is thin: at the rim, no more than 3 mm from inside to outside.
         at_rim = radius[z > height - 1e-6]
         assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
+
+
+def test_blue_plate_lies_against_the_basket_as_in_the_video(world):
+    """Where the blue plate lies before the grasp, read back from the compiled scene.
+
+    In the video of the demo (0.9 s) the plate lies against the basket's end
+    on the right arm's side, and the pink cup stands 0.13 m from its middle.
+    """
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    plate, basket, cup = (data.body(n).xpos[:2].copy() for n in ("blue_plate", "basket", "pink_cup"))
+    # 0.16 m towards the arms and 0.26 m towards the right arm, read to 0.05 m.
+    assert plate - basket == pytest.approx([-0.16, -0.26], abs=0.05)
+    assert np.linalg.norm(cup - plate) == pytest.approx(0.13, abs=0.03)
+    # The plate lies beside the basket, not under it.
+    yaw = math.radians(next(s for s in CONFIG["objects"] if s["name"] == "basket")["yaw_deg"])
+    offset = np.array([[math.cos(yaw), math.sin(yaw)], [-math.sin(yaw), math.cos(yaw)]]) @ (plate - basket)
+    outside = np.maximum(np.abs(offset) - [0.16, 0.12], 0.0)
+    assert 0.10 < np.linalg.norm(outside) < 0.13
 
 
 def test_objects_weigh_what_their_kind_states(world):

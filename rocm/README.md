@@ -120,7 +120,8 @@ value and the simulated rig differs.
 | Wrist camera picture | Lumos fisheye, 172.52 degrees, 1280 x 1280 resized to 640 x 480 (RLinf's `LumosCamera`, Lumos's product page) | The same field and size; the lens is assumed equidistant | Removed; estimate (lens) |
 | Place of `base_camera` | On the post at the table's near edge, halfway between the arms: 0.59 m above the table top and 0.05 m beyond the edge, measured in the photos of the rig in RLinf's and RPent's dual-Franka guides with the camera's own length of 90 mm (RealSense's page of the D435) | The same place ([`world.toml`](dual_franka_sim/world.toml), `[cameras.fixed.base]`); it stood 0.70 m above the table top and 0.17 m before the edge | Removed, to the 0.03 m and 0.04 m the photos can be read to |
 | Direction and field of `base_camera`; `d455_camera` | RealSense cameras, 640 x 480 at 15 frames per second; where the rig's cameras look and their fields of view are not published, nor is a picture of `base_camera` | `base_camera` looks at the middle of the work area with a vertical field of 42 degrees; `d455_camera` has its place and field fitted to the picture the rig's D455 recorded; no lens distortion, no noise | Estimate |
-| Objects, table, light | Not published; seen in the demo video and the photo of the rig | Shapes, sizes, masses, friction, colours and places read off the video and the photo | Estimate |
+| Place and height of the blue plate | In the video of the demo (`real-world-demo01.mp4` of RPent's guide, at 0.9 s, before Pi0.5 grasps the plate) the plate lies against the basket's end on the right arm's side, 0.31 m from the basket's middle, with the pink cup 0.13 m from its own middle; it is 0.15 times as high as its rim is wide | The plate lies there ([`world.toml`](dual_franka_sim/world.toml)) and is 31 mm high with a rim of 200 mm. It lay 0.52 m from the basket's middle, in front of the right arm, and was 40 mm high | Removed, to the 0.05 m and the 4 mm the frame can be read to |
+| Other objects, table, light | Not published; seen in the demo video and the photo of the rig | Shapes, sizes, masses, friction, colours and places read off the video and the photo | Estimate |
 | Height of the right arm's tool point at a dish | In the states Pi0.5 was trained on, 1 % lie below z = 0.336 m in the right arm's base (`q01` of value 12 of `state` in the checkpoint's `norm_stats.json`) | In the fifth, sixth and seventh `vla_right_grasp` sample Pi0.5 closed the right gripper at the blue plate 28 times: 27 times with the tool point below 0.336 m (0.310 m to 0.329 m), 21 times with the gripper on the table top | Open. The lengths that set this height are not published: the table top above the arms' bases (0.30 m here), the distance from the flange to the fingertips (in the photos a bracket for the wrist camera lies between flange and gripper; the simulated gripper lies on the flange) and the tool point set in the arm (0.155 m here) |
 | Clock of the arms | 1 kHz, hard real time | 1 kHz; 195 of 60058 steps late in the fifth `vla_right_grasp` sample, with Pi0.5 on the same Radeon | Open |
 
@@ -162,14 +163,14 @@ against Intel's data sheets.
 
 ### Tests that need no GPU
 
-106 scenarios, 106 pass, 0 fail.
+107 scenarios, 107 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_model.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 54 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_model.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 55 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for

@@ -588,14 +588,18 @@ def _cardboard_box(body: ET.Element, asset: ET.Element, spec: dict) -> None:
 
 _OBJECT_KINDS = {
     # The plates of the demo video are deep plates: a wide foot and a thin wall
-    # that stands upright at the rim. The sizes are read off the video's frames.
+    # that stands upright at the rim. The sizes are measured in the video's
+    # frame at 0.9 s, in which the blue plate lies on the table and is seen
+    # 15 degrees from the side: the rim is 154 px across, the foot 95 px, and
+    # the plate is 24 px high, 0.15 of its rim. With a rim of 200 mm (the pink
+    # cup beside it is 54 px across) that is 31 mm, read to 4 mm.
     "plate": lambda body, asset, spec: _dish(
         body,
         asset,
         spec,
         foot_r=0.062,
         rim_r=0.100,
-        height=0.040,
+        height=0.031,
         mass=0.12,
         curved=True,
         wall=0.0025,
