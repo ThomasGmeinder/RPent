@@ -183,6 +183,7 @@ against Intel's data sheets.
 | `vla_right_grasp`, third sample, with deep plates as in the demo video | Exit status 0; 20 predictions, 400 actions; 77.9 s for the skill. Pi0.5 closed the right gripper once, at step 133 of 400, with the tool point 0.144 m above the table top and no plate between the fingers, and opened it again. At the end the open fingers stood on both sides of the blue plate's rim, the tool point 0.073 m above the table top. The skill did not reach its goal (`ok: False`); no object moved |
 | `vla_right_grasp`, fourth sample, with the fisheye wrist cameras, the plate wall of 2.5 mm and the light of the recorded picture | Exit status 0; 20 predictions, 400 actions; 81.1 s for the skill. Pi0.5 brought the right gripper down to the blue plate (lowest tool point 0.012 m above the table top) and closed it past half of its stroke 13 times. After 12 closings it opened the gripper again; in that time the plate moved 38 mm across the table and was once lifted 23 mm and dropped. After the 13th closing the gripper held the plate's rim (gripper position 233 of 255) and raised it until the plate's centre was 10 mm above its resting height; then the 400 steps were used up. The skill did not reach its goal (`ok: False`): RPent's stop rule `right_gripper_closed_then_lifted` asks for 0.15 m of lift after the first closing and counted 0.016 m. In this run the blue plate weighed 1.706 kg where the scene states 0.12 kg (see below); the arm could not lift it |
 | `vla_right_grasp`, fifth sample, with the objects at their stated mass (blue plate 0.12 kg) | Exit status 0; the skill reached its goal (`ok: True`) after 9 predictions and 176 actions, 37.0 s. Pi0.5 closed the right gripper past half of its stroke 6 times, at the blue plate's rim. After 5 closings it opened the gripper again; in 3 of them the plate had come up 10 to 15 mm. After the 6th closing the arm lifted the plate 154 mm off the table and held it. RPent's stop rule `right_gripper_closed_then_lifted` counted 0.167 m of lift after the first closing (threshold 0.15 m). 195 of 60058 steps of the arms' 1 kHz clock were late |
+| `vla_right_grasp`, sixth sample, with the fingers of the Robotiq 2F-85 (79 N, self-locking) | Exit status 0; 20 predictions, 400 actions; 81.7 s for the skill. The skill did not reach its goal (`ok: False`). Pi0.5 closed the right gripper past half of its stroke 10 times, at the blue plate's rim. In 3 of the closings the arm lifted the plate clear of the table, its centre 47, 83 and 58 mm up, with the tool point 100, 132 and 106 mm above the table top; the plate stayed between the fingers until Pi0.5 opened the gripper again, 0.3 to 1 s after the top. RPent's stop rule needs the tool point 150 mm above its height at the first closing, which was 26 mm. The 400 actions ended with the plate in the closed gripper, tilted 10.5 degrees, its far edge on the table. The late steps of the arms' clock were not read in this run |
 
 The first three `vla_right_grasp` samples ran with pinhole wrist cameras of 90
 degrees, which draw an object 1.13 times as wide and 1.51 times as high as the
@@ -217,12 +218,17 @@ hanging 16 degrees from level. Both are tests now
 `test_right_arm_lifts_the_blue_plate_by_its_rim`). The fifth sample ran
 with the stated masses.
 
-All five samples ran with the fingers of the gripper model: a spring that
-pressed the plate's rim of 2.5 mm with 19 N, where the rig's gripper presses
-with 79 N, and that reported a closed gripper as an opening of 0 mm. After
-the fifth sample the fingers got the behaviour of the Robotiq 2F-85 (see "The
-simulated rig against the real rig"). No `vla_right_grasp` sample has run
-with it yet.
+The first five samples ran with the fingers of the gripper model: a spring
+that pressed the plate's rim of 2.5 mm with 19 N, where the rig's gripper
+presses with 79 N, and that reported a closed gripper as an opening of 0 mm.
+After the fifth sample the fingers got the behaviour of the Robotiq 2F-85 (see
+"The simulated rig against the real rig"), and the sixth sample ran with it.
+The skill reached its goal in 1 of 5 samples with the spring and in 0 of 1
+with the Robotiq's behaviour; Pi0.5 is sampled, and one sample does not show
+whether the goal is reached more or less often. What the sixth sample shows
+is that the plate no longer leaves the closed gripper: why Pi0.5 opened the
+gripper during the lift is not found, because the run did not store what the
+cameras showed at those moments.
 
 ### Not working or not tested
 
