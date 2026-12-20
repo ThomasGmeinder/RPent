@@ -1,10 +1,10 @@
-# DuoBench `transfer_gate` with Pi0.5 on an AMD GPU
+# DuoBench `transfer_gate` with Pi0.5 on an AMD Ryzen™ AI APU
 
 Two Franka Research 3 arms in MuJoCo hand a box through a hoop: the DuoBench
 task `transfer_gate`. The policy is Pi0.5 with the weights
 `RobotControlStack/duobench-pi05-sim`, run through the evaluation loop of
 DuoBench's authors (`python -m vlagents run-eval`). torch is
-`2.14.0+rocm10.2.0`; no NVIDIA package is installed.
+`2.14.0+rocm10.2.0`, the build for AMD ROCm™ 10.2.0.
 
 ## Video
 
@@ -91,7 +91,7 @@ recordings of `transfer_gate`; its hoop, box and mat are 3D-printable.
   because `pyrealsense2` 2.55.1 has no wheel for 3.12) and
   [`rcs-zed`](https://robotcontrolstack.org/extensions/rcs_zed.html), which
   needs an NVIDIA GPU with CUDA 12.8. Franka recommends a PREEMPT_RT kernel.
-- Policy PC: the AMD host of this run. `examples/inference/franka.py` of RCS
+- Policy PC: the HP Z2 Mini G1a of this run. `examples/inference/franka.py` of RCS
   reaches the policy server over the network (`vlagents_host`); it pins
   vlagents 0.3.0, and the environments here have 0.1.0.
 

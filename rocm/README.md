@@ -1,19 +1,27 @@
-# RPent on an AMD GPU with ROCm
+# RPent on an AMD Ryzen™ AI APU
 
-This folder holds what runs RPent's dual-Franka stack on an AMD host without
-an NVIDIA GPU and without the robot. Nothing here changes a file of RPent
-outside `rocm/`; RPent's and RLinf's own code runs as it is.
+This folder prepares the bring-up of a real dual Franka arm rig with RPent on
+an AMD Ryzen™ AI APU, with AMD ROCm™ as the GPU software. It holds two things:
 
-The host all figures below were measured on: HP Z2 Mini G1a, Ryzen AI Max+
-PRO 395, Radeon 8060S (`gfx1151`), 31 GiB of memory for the CPU, kernel
-7.0.0-44, torch `2.14.0+rocm10.2.0`. All measurements are from 20 December
-2026.
+- RPent's dual-Franka stack installed for ROCm: Pi0.5 and SAM 3 run on the
+  Radeon™ graphics of the APU.
+- A simulated rig that the drivers of the real rig operate, with the commands
+  that go to the real robot. What runs against it runs against the real rig
+  after the robot configuration gets the real addresses, serial ports and
+  cameras (see "From the simulated rig to the real rig").
+
+Nothing here changes a file of RPent outside `rocm/`; RPent's and RLinf's own
+code runs as it is.
+
+All figures below were measured on 20 December 2026 on an HP Z2 Mini G1a with
+an AMD Ryzen™ AI Max+ PRO 395 (Radeon 8060S Graphics, `gfx1151`), 31 GiB of
+memory for the CPU, kernel 7.0.0-44 and torch `2.14.0+rocm10.2.0`.
 
 ## Content
 
 | Part | What it is | Files |
 |---|---|---|
-| Environment without NVIDIA packages | The packages of RPent's `dual_franka` robot resolved for ROCm 10.2.0 (`.venv-dual-franka`), and a check that fails when a package list or an environment holds an NVIDIA or CUDA package | [`overrides.txt`](overrides.txt), [`excludes.txt`](excludes.txt), [`resolved.txt`](resolved.txt), [`expected_pip_check.txt`](expected_pip_check.txt), [`check_no_nvidia.sh`](check_no_nvidia.sh) |
+| ROCm environment | The packages of RPent's `dual_franka` robot resolved for ROCm 10.2.0 (`.venv-dual-franka`), and a check that a package list or an environment holds only the ROCm builds | [`overrides.txt`](overrides.txt), [`excludes.txt`](excludes.txt), [`resolved.txt`](resolved.txt), [`expected_pip_check.txt`](expected_pip_check.txt), [`check_no_nvidia.sh`](check_no_nvidia.sh) |
 | SAM 3 server | RPent's `sam3.segment` RPC, answered by the SAM 3 of the workshop SO-101_SmolVLA_SAM3 (compiled with MIGraphX). RPent attaches with its option `--sam3-endpoint` | [`sam3_reference_server.py`](sam3_reference_server.py), [`smoke_sam3.py`](smoke_sam3.py) |
 | Pi0.5 checkpoint layout | Stores a Pi0.5 checkpoint in the layout RLinf loads without converting it in memory. On this host the published dual-Franka checkpoint does not load without it (see "Tested") | [`pi05_checkpoint_layout.py`](pi05_checkpoint_layout.py) |
 | Simulated dual-Franka rig | A MuJoCo world of RPent's dual-Franka rig. RLinf's and RPent's drivers operate it with the commands that go to the real robot | [`dual_franka_sim/`](dual_franka_sim/) |
@@ -36,8 +44,7 @@ a wire basket and a cardboard box.
 - [`robot.yaml`](dual_franka_sim/robot.yaml) is RPent's
   [`robots/dual_franka/config/example.yaml`](../robots/dual_franka/config/example.yaml)
   with other values only for the arm addresses, the gripper serial ports, the
-  cameras and the calibration files. For the real rig those keys get the real
-  values back.
+  cameras and the calibration files.
 - [`world.toml`](dual_franka_sim/world.toml) holds the scene: the positions of
   the arms, the table, the objects, the cameras and the light. Values that
   RPent does not document for the authors' rig are marked there as estimates.
@@ -73,6 +80,24 @@ rocm/dual_franka_sim/cluster.sh stop
 
 Without `--egl-device gpu` the cameras are rendered on the CPU.
 
+### From the simulated rig to the real rig
+
+- The robot configuration: in a copy of [`robot.yaml`](dual_franka_sim/robot.yaml),
+  `robot.arms.<side>.ip`, `robot.arms.<side>.gripper.connection`, the camera
+  entries (serial number, and the type RPent's example gives) and
+  `perception.calibration` get the values of the real rig. No other key
+  differs from RPent's example;
+  [`test_robot_config.py`](dual_franka_sim/test_robot_config.py) pins that.
+- `world.py`, `sim_operator.py` and the variable `RLINF_EXT_MODULE` of
+  `cluster.sh` are not used with the real rig: the arms, the grippers, the
+  cameras and the person at the table take their places.
+- The Ray nodes are started on the two control nodes of the real rig, as
+  RPent's [dual-Franka guide](../docs/source-en/rst_source/real_world_robots/dual_franka.rst)
+  describes. The same guide has the calibration of `base_camera` and
+  `d455_camera` against the base of the right arm, and the safety rules: an
+  operator at the emergency stop, and small displacements first.
+- The Pi0.5 server, the SAM 3 server and RPent's commands stay as above.
+
 ## Tested
 
 ### Tests that need no GPU
@@ -87,8 +112,8 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 | [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 30 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
-`check_no_nvidia.sh` reports 0 NVIDIA or CUDA packages in `.venv-dual-franka`
-and in `.venv-dual-franka-sim`.
+`check_no_nvidia.sh` passes for `.venv-dual-franka` and for
+`.venv-dual-franka-sim`.
 
 ### Runs on the Radeon 8060S
 
@@ -115,3 +140,8 @@ and in `.venv-dual-franka-sim`.
   [pi05-pytorch-fast](https://github.com/ThomasGmeinder/pi05-pytorch-fast)
   (whole-model `torch.compile` for LeRobot's `PI05Policy`) has not been
   applied to RLinf's model class.
+
+---
+
+AMD, the AMD Arrow logo, Ryzen, Radeon, ROCm and combinations thereof are
+trademarks of Advanced Micro Devices, Inc.
