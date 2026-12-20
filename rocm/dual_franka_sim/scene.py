@@ -325,15 +325,19 @@ def _dish(
     rim_r: float,
     height: float,
     mass: float,
+    curved: bool = False,
 ) -> None:
     """A plate, a bowl or a cup: a flat bottom and a wall of revolution.
 
-    What collides is a disc and a ring of boxes; what is seen is a smooth mesh
-    of the same shape.
+    The wall is straight from the foot to the rim, or `curved`: a quarter of
+    an ellipse that leaves the foot level and reaches the rim upright, as the
+    wall of a deep plate does. What collides is a disc and rings of boxes;
+    what is seen is a smooth mesh of the same shape.
     """
     rgba = _rgba(spec["color"])
     bottom = 0.004
     wall = 0.004
+    half = wall / 2
     _geom(
         body,
         type="cylinder",
@@ -342,29 +346,40 @@ def _dish(
         mass=mass / 2,
         **_SOLID,
     )
-    _ring(
-        body,
-        radius_bottom=foot_r,
-        radius_top=rim_r,
-        z_bottom=bottom / 2,
-        z_top=height,
-        thickness=wall,
-        segments=20,
-        rgba=rgba,
-        mass=mass / 2,
-    )
-    half = wall / 2
+    # The middle of the wall as (radius, z), and the direction out of the dish.
+    if curved:
+        angles = [math.pi / 2 * i / 6 for i in range(7)]
+        centre = [
+            (
+                foot_r + (rim_r - foot_r) * math.sin(a),
+                bottom / 2 + (height - bottom / 2) * (1 - math.cos(a)),
+            )
+            for a in angles
+        ]
+        outward = [(math.sin(a), -math.cos(a)) for a in angles]
+    else:
+        centre = [(foot_r, bottom / 2), (rim_r, height)]
+        outward = [(1.0, 0.0), (1.0, 0.0)]
+    for (r0, z0), (r1, z1) in zip(centre, centre[1:]):
+        _ring(
+            body,
+            radius_bottom=r0,
+            radius_top=r1,
+            z_bottom=z0,
+            z_top=z1,
+            thickness=wall,
+            segments=20,
+            rgba=rgba,
+            mass=mass / 2 / (len(centre) - 1),
+        )
+    outside = [(r + half * nr, z + half * nz) for (r, z), (nr, nz) in zip(centre, outward)]
+    inside = [(r - half * nr, z - half * nz) for (r, z), (nr, nz) in zip(centre, outward)]
+    outside[0] = (outside[0][0], 0.0)
+    inside[0] = (inside[0][0], bottom)
     _revolved_mesh(
         asset,
         spec["name"],
-        [
-            (0.0005, 0.0),
-            (foot_r + half, 0.0),
-            (rim_r + half, height),
-            (rim_r - half, height),
-            (foot_r - half, bottom),
-            (0.0005, bottom),
-        ],
+        [(0.0005, 0.0), *outside, *reversed(inside), (0.0005, bottom)],
     )
     _geom(body, type="mesh", mesh=spec["name"], rgba=rgba, **_VISUAL)
 
@@ -457,8 +472,10 @@ def _cardboard_box(body: ET.Element, asset: ET.Element, spec: dict) -> None:
 
 
 _OBJECT_KINDS = {
+    # The plates of the demo video are deep plates: a wide foot and a wall that
+    # stands upright at the rim. The sizes are read off the video's frames.
     "plate": lambda body, asset, spec: _dish(
-        body, asset, spec, foot_r=0.060, rim_r=0.100, height=0.022, mass=0.12
+        body, asset, spec, foot_r=0.062, rim_r=0.100, height=0.040, mass=0.12, curved=True
     ),
     "bowl": lambda body, asset, spec: _dish(
         body, asset, spec, foot_r=0.035, rim_r=0.070, height=0.050, mass=0.10

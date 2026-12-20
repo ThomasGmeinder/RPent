@@ -390,6 +390,24 @@ def test_scene_has_the_look_of_the_rig(world):
         assert [g.get("type") for g in drawn] == ["mesh"], name
 
 
+def test_plates_are_deep_plates_with_an_upright_rim(world):
+    # The plates of the demo video are deep plates. A flat plate, whose wall
+    # runs straight from the foot to the rim, fails both checks.
+    directory, _ = world
+    root = ET.parse(directory / "scene.xml").getroot()
+    for spec in (s for s in CONFIG["objects"] if s["kind"] == "plate"):
+        mesh = root.find(f".//asset/mesh[@name='{spec['name']}']")
+        vertices = np.array(mesh.get("vertex").split(), dtype=float).reshape(-1, 3)
+        radius, z = np.hypot(vertices[:, 0], vertices[:, 1]), vertices[:, 2]
+        height, rim = z.max(), radius.max()
+        foot = radius[z < 1e-6].max()
+        assert 0.035 <= height <= 0.050, spec["name"]
+        # Halfway up, the wall has covered more than three quarters of the way
+        # from the foot out to the rim.
+        halfway = radius[np.abs(z - height / 2) < 0.006].max()
+        assert halfway > foot + 0.75 * (rim - foot), spec["name"]
+
+
 def test_arms_keep_their_1_khz_clock(world):
     directory, _ = world
     before = simlink.command(directory, "status")
