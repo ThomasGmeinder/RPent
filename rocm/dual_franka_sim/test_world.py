@@ -525,7 +525,7 @@ def test_objects_weigh_what_their_kind_states(world):
 
 
 def test_grippers_of_the_scene_are_the_gripper_of_the_manual(world):
-    """What the world compiled, read back: mass, force controller and screw."""
+    """What the world compiled, read back: mass, force limit, stop and pads."""
     directory, _ = world
     model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
     for robot in ("robot0", "robot1"):
@@ -533,6 +533,13 @@ def test_grippers_of_the_scene_are_the_gripper_of_the_manual(world):
         # Robotiq's manual, 5.2.3: 921 g. The housing of the wrist camera is
         # on the same body and has no mass.
         assert model.body_subtreemass[base.id] == pytest.approx(0.921, abs=1e-6), robot
+        # The force limit for 79 N between the pads (manual, Fig. 4-4), and
+        # the stop of the driver joints with the pads 85 mm apart.
+        actuator = model.actuator(f"{robot}_2f85_fingers_actuator")
+        assert actuator.forcerange == pytest.approx([-9.25, 9.25]), robot
+        for finger in ("left", "right"):
+            joint = model.joint(f"{robot}_2f85_{finger}_driver_joint")
+            assert joint.range[0] == pytest.approx(0.0212 / 0.97, abs=1e-6), robot
         # The pads are those of the NBR fingertip of the manual's Fig. 5-7:
         # 22 mm wide and 37.5 mm long (drawn: 22 and 38).
         for finger in ("left", "right"):
@@ -580,8 +587,9 @@ def test_right_arm_lifts_the_blue_plate_by_its_rim(world, arms):
         assert np.linalg.norm(plate() - at_rest) < 0.002, "the open gripper moved the plate"
         gripper.close()
         simlink.command(directory, "wait_gripper_idle", side="right")
-        # The fingers hold the wall: they are not closed on themselves.
-        assert 0.003 < gripper.position < 0.015
+        # The fingers hold the wall: closed on themselves they report 8.7 mm
+        # (position 229), open 84 mm.
+        assert 0.010 < gripper.position < 0.020
         closed_z = arm.get_state().tcp_pose[2]
         go((*grasp_xy, closed_z + 0.10), 20)
         wait_sim(directory, 1.0)

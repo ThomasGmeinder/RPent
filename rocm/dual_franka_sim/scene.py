@@ -22,6 +22,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 import renderer
+import robotiq_modbus
 
 ROBOTIQ_DIR = Path.home() / ".rcs" / "assets" / "grippers" / "robotiq_2f85"
 ROBOTIQ_XML = ROBOTIQ_DIR / "robotiq_2f85.xml"
@@ -35,6 +36,26 @@ ROBOTIQ_ROOT_CLASS = "2f85"
 ROBOTIQ_ACTUATOR = "fingers_actuator"
 ROBOTIQ_TENDON = "split"
 ROBOTIQ_PADS = ("left_pad1", "left_pad2", "right_pad1", "right_pad2")
+# Tendon length with the finger pads 85 mm apart, the gripper's stroke, and
+# with the fingertips pressed on each other by the grip force; both measured
+# on the gripper model. The driver joints stop at the first, and the position
+# the gripper reports (`robotiq_modbus.OPEN_POSITION` and `CLOSED_POSITION`)
+# lies between the two.
+ROBOTIQ_TENDON_OPEN = 0.0212
+ROBOTIQ_TENDON_CLOSED = 0.8037
+# Force limit of the actuator on the tendon. The pads press with 79 N, the
+# grip force of Fig. 4-4 of the manual (60A silicone on an aluminium
+# fingertip) for what RLinf's driver writes to close, speed byte 76 and force
+# byte 130. The pads move 0.1171 m apart per radian of tendon length at an
+# opening of 2.5 mm, so 79 N between them are 79 * 0.1171 = 9.25 on the
+# tendon. One limit holds for every command: the speed and force bytes do not
+# change it.
+ROBOTIQ_FORCE_LIMIT = 9.25
+# Stiffness and damping of the actuator towards the requested position. With
+# this stiffness the limit is reached 0.00925 rad, 1.1 mm of opening, before
+# the requested position.
+ROBOTIQ_STIFFNESS = 1000.0
+ROBOTIQ_DAMPING = 10.0
 # Mass, centre of mass and moments of inertia of the 2F-85 with its coupling,
 # fingers open (2F-85 & 2F-140 Instruction Manual, 2026-03-17, section 5.2.3
 # and Fig. 5-13), in the frame the manual gives the tool point in: origin on
@@ -108,12 +129,15 @@ def _origin_inertia(model, data, bodies) -> tuple[float, np.ndarray, np.ndarray]
 
 @functools.lru_cache(maxsize=1)
 def _robotiq_xml() -> str:
-    """The gripper's MJCF with the mass Robotiq's manual gives the gripper.
+    """The gripper's MJCF with the mass and the drive of the Robotiq 2F-85.
 
     The model's links have the mass of their shapes: 0.893 kg with the centre
     of mass 39 mm from the mounting face, against the manual's 0.921 kg at
     60 mm. The fingers keep their mass; the base body gets what is left of the
     manual's mass, centre of mass and moments of inertia.
+
+    The model's actuator keeps its form, a spring on the tendon with a force
+    limit; its values are the constants `ROBOTIQ_...` above.
     """
     root = ET.parse(ROBOTIQ_XML).getroot()
     compiler = root.find("compiler")
@@ -139,7 +163,40 @@ def _robotiq_xml() -> str:
     inertial.set("pos", " ".join(f"{v:.9g}" for v in base_com))
     order = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
     inertial.set("fullinertia", " ".join(f"{about_com[i, j]:.9g}" for i, j in order))
+
+    # The drive. The actuator's control is the requested position in register
+    # units; its force is the stiffness times the distance of the tendon from
+    # the length of that position, within the force limit.
+    tendon = next(t for t in root.find("tendon") if t.get("name") == ROBOTIQ_TENDON)
+    per_joint = sum(float(j.get("coef")) for j in tendon)
+    driver = next(d for d in root.iter("default") if d.get("class") == "driver").find("joint")
+    upper = driver.get("range").split()[1]
+    driver.set("range", f"{ROBOTIQ_TENDON_OPEN / per_joint:.6g} {upper}")
+    per_unit = _tendon_per_position()
+    actuator = next(a for a in root.find("actuator") if a.get("name") == ROBOTIQ_ACTUATOR)
+    actuator.set("ctrlrange", "0 255")
+    actuator.set("forcerange", f"{-ROBOTIQ_FORCE_LIMIT} {ROBOTIQ_FORCE_LIMIT}")
+    actuator.set("gainprm", f"{ROBOTIQ_STIFFNESS * per_unit:.9g} 0 0")
+    at_zero = ROBOTIQ_TENDON_OPEN - robotiq_modbus.OPEN_POSITION * per_unit
+    actuator.set(
+        "biasprm", f"{ROBOTIQ_STIFFNESS * at_zero:.9g} {-ROBOTIQ_STIFFNESS} {-ROBOTIQ_DAMPING}"
+    )
     return ET.tostring(root, encoding="unicode")
+
+
+def _tendon_per_position() -> float:
+    """Tendon length (rad) per unit of the position the gripper reports."""
+    return (ROBOTIQ_TENDON_CLOSED - ROBOTIQ_TENDON_OPEN) / (
+        robotiq_modbus.CLOSED_POSITION - robotiq_modbus.OPEN_POSITION
+    )
+
+
+def robotiq_position(tendon_length: float) -> int:
+    """The position the gripper reports (0 ... 255) for a length of its tendon."""
+    units = robotiq_modbus.OPEN_POSITION + (tendon_length - ROBOTIQ_TENDON_OPEN) / (
+        _tendon_per_position()
+    )
+    return int(round(max(0.0, min(255.0, units))))
 
 
 def load_robotiq() -> RobotiqParts:
@@ -292,64 +349,6 @@ def robotiq_geometry() -> RobotiqGeometry:
     return RobotiqGeometry(
         mass=mass, com=com, inertia=inertia, pad_center_z=float(np.mean(pads, axis=0)[2])
     )
-
-
-@dataclass(frozen=True)
-class RobotiqTravel:
-    """How far apart the finger pads are for a length of the gripper's tendon."""
-
-    # Tendon length (rad), rising, and the distance between the faces of the
-    # two finger pads (m) at each, falling.
-    length: np.ndarray
-    opening: np.ndarray
-
-    def length_at(self, opening_m: float) -> float:
-        """Tendon length at which the pads are `opening_m` apart."""
-        return float(np.interp(-opening_m, -self.opening, self.length))
-
-    def opening_at(self, length: float) -> float:
-        return float(np.interp(length, self.length, self.opening))
-
-    def opening_per_length(self, length: float) -> float:
-        """By how much the opening shrinks per radian of tendon length (m/rad).
-
-        A force `f` between the pads is held by the tendon force `f` times
-        this figure: the work of both is the same.
-        """
-        slope = np.gradient(self.opening, self.length)
-        return float(-np.interp(length, self.length, slope))
-
-
-@functools.lru_cache(maxsize=1)
-def robotiq_travel() -> RobotiqTravel:
-    """Compile the gripper alone, close it slowly and read its opening on the way."""
-    model = mujoco.MjModel.from_xml_string(_robotiq_xml())
-    model.opt.gravity[:] = 0.0
-    data = mujoco.MjData(model)
-    act = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, ROBOTIQ_ACTUATOR)
-    tendon = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_TENDON, ROBOTIQ_TENDON)
-    left, right = (
-        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
-        for name in ("left_pad1", "right_pad1")
-    )
-    thickness = model.geom_size[left][0] + model.geom_size[right][0]
-    # The model's actuator is a spring on the tendon: control times gain is the
-    # force at length 0, and the bias takes `stiffness` off per radian.
-    gain, stiffness = model.actuator_gainprm[act, 0], -model.actuator_biasprm[act, 1]
-    model.actuator_ctrlrange[act] = (0.0, 1e6)
-    lengths, openings = [], []
-    for target in np.arange(0.0, 0.8401, 0.02):
-        data.ctrl[act] = target * stiffness / gain
-        for _ in range(400):
-            mujoco.mj_step(model, data)
-        lengths.append(float(data.ten_length[tendon]))
-        openings.append(
-            float(np.linalg.norm(data.geom_xpos[left] - data.geom_xpos[right]) - thickness)
-        )
-        if openings[-1] < 0.0:
-            # The pads lie on each other.
-            break
-    return RobotiqTravel(length=np.array(lengths), opening=np.array(openings))
 
 
 # ----------------------------------------------------------------------

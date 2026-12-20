@@ -53,7 +53,6 @@ from franky_sim.mujoco_simulator import (
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import robotiq_fingers  # noqa: E402
 import robotiq_modbus  # noqa: E402
 import scene  # noqa: E402
 
@@ -70,6 +69,43 @@ STATE_HEADER_BYTES = 16
 # ----------------------------------------------------------------------
 # Arm with a Robotiq gripper
 # ----------------------------------------------------------------------
+
+
+class MujocoGripperBody:
+    """The fingers of one Robotiq gripper in the MuJoCo scene.
+
+    The Modbus thread sets the goal and reads the position; the simulation
+    thread moves the actuator's control towards the goal at the commanded
+    speed and stores what it measures.
+    """
+
+    def __init__(self) -> None:
+        self._goal = 0
+        self._rate = robotiq_modbus.speed_register_to_units_per_s(255)
+        self._ctrl = 0.0
+        self._position = 0
+        self._moving = False
+
+    def set_goal(self, position: int, speed: int, force: int) -> None:
+        self._rate = robotiq_modbus.speed_register_to_units_per_s(speed)
+        self._goal = position
+        self._moving = True
+
+    def position(self) -> int:
+        return self._position
+
+    def is_moving(self) -> bool:
+        return self._moving
+
+    def next_ctrl(self) -> float:
+        step = self._rate * STEP_S
+        error = self._goal - self._ctrl
+        self._ctrl += max(-step, min(step, error))
+        return self._ctrl
+
+    def measured(self, tendon_length: float, tendon_velocity: float) -> None:
+        self._position = scene.robotiq_position(tendon_length)
+        self._moving = self._ctrl != self._goal or abs(tendon_velocity) > 0.05
 
 
 class RobotiqFr3(FrankaMujocoRobot):
@@ -99,7 +135,9 @@ class RobotiqFr3(FrankaMujocoRobot):
         self._dof_addrs = []
         self._finger_qpos_addrs = []
         self._finger_dof_addrs = []
-        self.gripper = robotiq_fingers.MujocoGripperBody(STEP_S)
+        self.gripper = MujocoGripperBody()
+        self._gripper_actuator = -1
+        self._gripper_tendon = -1
         self._residual_friction = float(residual_friction_nm)
         self._model_friction = np.zeros(7)
         self._own_controller = False
@@ -109,13 +147,14 @@ class RobotiqFr3(FrankaMujocoRobot):
         self._data = data
         self._qpos_addrs, self._dof_addrs = _get_joint_addresses(model, prefix)
         gripper = prefix + scene.ROBOTIQ_PREFIX
-        actuator = mujoco.mj_name2id(
-            model, mujoco.mjtObj.mjOBJ_ACTUATOR, gripper + scene.ROBOTIQ_ACTUATOR
+        self._gripper_actuator = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_ACTUATOR, gripper + "fingers_actuator"
         )
-        tendon = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_TENDON, gripper + scene.ROBOTIQ_TENDON)
-        if actuator < 0 or tendon < 0:
+        self._gripper_tendon = mujoco.mj_name2id(
+            model, mujoco.mjtObj.mjOBJ_TENDON, gripper + "split"
+        )
+        if self._gripper_actuator < 0 or self._gripper_tendon < 0:
             raise ValueError(f"the scene has no Robotiq gripper named {gripper}")
-        self.gripper.bind(model, data, actuator, tendon)
         self._model_friction = model.dof_frictionloss[self._dof_addrs].copy()
 
     def _joint_position_control(self, target_q: np.ndarray) -> None:
@@ -146,11 +185,14 @@ class RobotiqFr3(FrankaMujocoRobot):
 
     def _pre_step(self) -> None:
         if self._data is not None:
-            self.gripper.pre_step()
+            self._data.ctrl[self._gripper_actuator] = self.gripper.next_ctrl()
 
     def _post_step(self) -> None:
         super()._post_step()
-        self.gripper.post_step()
+        self.gripper.measured(
+            float(self._data.ten_length[self._gripper_tendon]),
+            float(self._data.ten_velocity[self._gripper_tendon]),
+        )
 
     def set_hand_goal(self, width: float, max_velocity: float, max_force: float) -> None:
         raise RuntimeError("this arm has no Franka Hand; the Robotiq is on its serial line")

@@ -37,7 +37,7 @@ a wire basket and a cardboard box.
 | Hardware of the real rig | Driver, unchanged | What answers it here |
 |---|---|---|
 | Arms | RLinf's `FrankyArm` (franky, libfranka's network protocol) | [`franky-sim`](https://pypi.org/project/franky-sim/) servers on `127.0.10.2` (left) and `127.0.10.1` (right), in [`world.py`](dual_franka_sim/world.py) |
-| Grippers | RLinf's `RobotiqGripper` (Modbus RTU on a serial line) | A Modbus slave on a pseudo-terminal, [`robotiq_modbus.py`](dual_franka_sim/robotiq_modbus.py); [`robotiq_fingers.py`](dual_franka_sim/robotiq_fingers.py) moves the fingers in MuJoCo with the force, the speed and the screw of the Robotiq 2F-85 |
+| Grippers | RLinf's `RobotiqGripper` (Modbus RTU on a serial line) | A Modbus slave on a pseudo-terminal, [`robotiq_modbus.py`](dual_franka_sim/robotiq_modbus.py), that moves the fingers in MuJoCo |
 | Cameras | The interface of RPent's `RPentRealSenseCamera` | One process per camera, [`renderer.py`](dual_franka_sim/renderer.py), read through the camera type `sim` of [`sim_drivers.py`](dual_franka_sim/sim_drivers.py) |
 | Operator at the table | RPent's scene-reset request on a terminal | [`sim_operator.py`](dual_franka_sim/sim_operator.py): the world puts the objects back, then the reply `done` is sent |
 
@@ -99,14 +99,14 @@ value and the simulated rig differs.
 
 | What | Real rig, and the source | Simulated rig, measured | State |
 |---|---|---|---|
-| Force of the grip | Set by the speed and force bytes. RLinf's driver closes with speed byte 76 and force byte 130: 79 N (manual, Fig. 4-4, read off the chart to 2 N) | Before: a spring on the finger position, 19 N on a bar of 2.5 mm and 464 N on a bar of 60 mm, the force byte ignored. Now 77.4 to 79.4 N on bars of 2.5 to 60 mm, and the chart's force within 3.1 % for five other pairs of bytes (25 to 209 N) | Removed |
-| Fingers under load | "The Gripper is self-locking" (manual, 5.2.1) | Before: a load pushed the fingers open against the spring. Now, with 300 N pulling each pad outwards, the drive gives way by 0.0037 rad (0.4 mm of opening) and the pads move 1.6 mm apart with the links of the fingers | Removed |
-| Object gives way | With a force byte above 0 the fingers close on to the requested position; with force byte 0 they stay (manual, 4.5.1 and 4.5.2) | Before: the spring followed with falling force. Now as the manual says | Removed |
-| Reported position | 3 when open and 229 when the fingertips lie on each other, 85 mm apart (Robotiq's support pages named in `robotiq_modbus.py`; the opening RLinf computes from 3 is 84.0 mm, the 99 % quantile of the gripper openings Pi0.5 was trained on) | Before: 1 and 255, 86.7 mm apart, so a closed gripper told Pi0.5 an opening of 0 mm where the rig's tells 8.7 mm. Now 3 and 229, 85.0 mm apart | Removed |
-| Position between the ends | "Quasi-linear" in the opening (manual, 4.3.4); no curve is given | Linear in the angle of the finger's driving link: 8.5 positions (3.2 mm of opening) from linear in the opening at openings of 40 and 60 mm, 1.6 at 2.5 mm | Estimate |
-| Status the gripper reports | `gSTA` 1 during the activation routine and 3 after it; `gOBJ` 0 in motion, 1 or 2 stopped by an object, 3 at the requested position; `rGTO` 0 stops the fingers (manual, 4.3 and 4.4) | Before: `gSTA` 3 at once and no routine, `rGTO` 0 ignored, a gripper closed on nothing reported an object. Now as the manual says | Removed |
-| Activation routine | The fingers go to both ends once (Robotiq's support page); the speed is not given | Closes and opens at speed byte 128, 2.1 s | Estimate (speed) |
-| Finger speed | 20 to 150 mm/s by the speed byte: 1.45 s for the stroke at RLinf's speed byte 76 (manual, specifications) | 1.50 s to close and 1.51 s to open, with the time the fingers take to settle | Removed (was the same before) |
+| Force of the grip | Set by the speed and force bytes. RLinf's driver closes with speed byte 76 and force byte 130: 79 N (manual, Fig. 4-4, read off the chart to 2 N) | The gripper model's actuator is a spring on the finger position with a force limit. With the model's values: 19 N on a bar of 2.5 mm. Now the limit is set for 79 N: 78.4 to 78.9 N on bars of 1 to 20 mm, 81.4 N at 40 mm, 87.6 N at 60 mm. The speed and force bytes do not change the force: RLinf's `open` (force byte 0) would press with 68 N on the rig | Removed for RLinf's `close` up to 20 mm; open above, and for other bytes |
+| Fingers under load | "The Gripper is self-locking" (manual, 5.2.1) | The fingers hold up to the force limit: on a bar of 10 mm they stay closed with 60 N pulling each pad outwards and open with 100 N. Friction in the drive joint does not lock them in MuJoCo: its force is 0 when the fingers stand, so the pads then press with the whole force of the actuator (309 N measured with a friction of 27.5) | Open |
+| Object gives way | With a force byte above 0 the fingers close on to the requested position; with force byte 0 they stay (manual, 4.5.1 and 4.5.2) | The fingers close on for every force byte | Removed for RLinf's `close`; open for force byte 0 |
+| Reported position | 3 when open and 229 when the fingertips lie on each other, 85 mm apart (Robotiq's support pages named in `robotiq_modbus.py`; the opening RLinf computes from 3 is 84.0 mm, the 99 % quantile of the gripper openings Pi0.5 was trained on) | Before: 1 and 255, 86.7 mm apart, so a closed gripper told Pi0.5 an opening of 0 mm where the rig's tells 8.7 mm. Now 3 and 229, 85.0 mm apart; 223 on a bar of 2.5 mm, which RLinf reads as 10.7 mm (the 1 % quantile of the training states is 10.6 mm) | Removed |
+| Position between the ends | "Quasi-linear" in the opening (manual, 4.3.4); no curve is given | Linear in the angle of the finger's driving link: 8.5 positions (3.2 mm of opening) from linear in the opening at openings of 40 and 60 mm, 0.6 at 2.5 mm | Estimate |
+| Status the gripper reports | `gSTA` 1 during the activation routine and 3 after it; `gOBJ` 0 in motion, 1 or 2 stopped by an object, 3 at the requested position; `rGTO` 0 stops the fingers (manual, 4.3 and 4.4) | `gSTA` 3 at once; `rGTO` 0 does not stop the fingers; a gripper closed on nothing reports an object (`gOBJ` 2), because position 255 is requested and 229 reached. RLinf's driver reads `gSTA` and the position only | Open |
+| Activation routine | The fingers go to both ends once (Robotiq's support page); the speed is not given | The fingers do not move | Open |
+| Finger speed | 20 to 150 mm/s by the speed byte: 1.45 s for the stroke at RLinf's speed byte 76 (manual, specifications) | 1.46 s to close. 1.61 s to open: the requested position runs back from 255 and passes the closed fingers at 229 after 0.17 s | Removed for closing; open for opening (0.17 s) |
 | Motor current `gCU` | Reported in units of 10 mA (manual, 4.4.6); no relation to the force is given. RLinf's driver does not read it | Always 0 | Estimate |
 | Mass of the gripper | 921 g, centre of mass 60 mm from the mounting face, moments of inertia 4180, 5080 and 1250 kg mm2 (manual, 5.2.3) | Before: 893 g at 39 mm. Now the manual's values; the manual does not say about which point the moments are taken, here about the mounting face | Removed |
 | Finger pads | NBR fingertip of 22 mm by 38 mm (manual, Fig. 5-7) | 22 mm by 37.5 mm, of the gripper model | Same |
@@ -122,12 +122,17 @@ value and the simulated rig differs.
 | Objects, table, light | Not published; seen in the demo video and the photo of the rig | Shapes, sizes, masses, friction, colours and places read off the video and the photo | Estimate |
 | Clock of the arms | 1 kHz, hard real time | 1 kHz; 195 of 60058 steps late in the fifth `vla_right_grasp` sample, with Pi0.5 on the same Radeon | Open |
 
-The rows of the gripper are tests of
-[`test_robotiq_fingers.py`](dual_franka_sim/test_robotiq_fingers.py) and
+The gripper differs from the gripper model only in parameters of that model,
+set in [`scene.py`](dual_franka_sim/scene.py): the force limit, the stiffness
+and the damping of its actuator, the stop of its driver joints, the two ends
+of the reported position, and its mass. The simulated rig has no control
+logic of its own for the fingers beyond moving the requested position at the
+speed of the speed byte. The rows of the gripper are tests of
+[`test_robotiq_model.py`](dual_franka_sim/test_robotiq_model.py) and
 [`test_robotiq_modbus.py`](dual_franka_sim/test_robotiq_modbus.py); they read
-the force in the pads' contacts, the distance of the pads and the registers
-back from the compiled gripper model. Each removed difference was put back
-once in a copy of the tree (16 changes), and each time a test failed.
+the force in the pads' contacts, the distance of the pads and the reported
+position back from the compiled gripper model. Each parameter was changed
+back once in a copy of the tree (10 changes), and each time a test failed.
 
 Not compared yet: franky-sim's model of the FR3 (masses, joint limits, the
 arm's own joint controller) against Franka's data, and the RealSense cameras
@@ -155,14 +160,14 @@ against Intel's data sheets.
 
 ### Tests that need no GPU
 
-118 scenarios, 118 pass, 0 fail.
+105 scenarios, 105 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_fingers.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 66 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_model.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 53 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for
@@ -183,7 +188,8 @@ against Intel's data sheets.
 | `vla_right_grasp`, third sample, with deep plates as in the demo video | Exit status 0; 20 predictions, 400 actions; 77.9 s for the skill. Pi0.5 closed the right gripper once, at step 133 of 400, with the tool point 0.144 m above the table top and no plate between the fingers, and opened it again. At the end the open fingers stood on both sides of the blue plate's rim, the tool point 0.073 m above the table top. The skill did not reach its goal (`ok: False`); no object moved |
 | `vla_right_grasp`, fourth sample, with the fisheye wrist cameras, the plate wall of 2.5 mm and the light of the recorded picture | Exit status 0; 20 predictions, 400 actions; 81.1 s for the skill. Pi0.5 brought the right gripper down to the blue plate (lowest tool point 0.012 m above the table top) and closed it past half of its stroke 13 times. After 12 closings it opened the gripper again; in that time the plate moved 38 mm across the table and was once lifted 23 mm and dropped. After the 13th closing the gripper held the plate's rim (gripper position 233 of 255) and raised it until the plate's centre was 10 mm above its resting height; then the 400 steps were used up. The skill did not reach its goal (`ok: False`): RPent's stop rule `right_gripper_closed_then_lifted` asks for 0.15 m of lift after the first closing and counted 0.016 m. In this run the blue plate weighed 1.706 kg where the scene states 0.12 kg (see below); the arm could not lift it |
 | `vla_right_grasp`, fifth sample, with the objects at their stated mass (blue plate 0.12 kg) | Exit status 0; the skill reached its goal (`ok: True`) after 9 predictions and 176 actions, 37.0 s. Pi0.5 closed the right gripper past half of its stroke 6 times, at the blue plate's rim. After 5 closings it opened the gripper again; in 3 of them the plate had come up 10 to 15 mm. After the 6th closing the arm lifted the plate 154 mm off the table and held it. RPent's stop rule `right_gripper_closed_then_lifted` counted 0.167 m of lift after the first closing (threshold 0.15 m). 195 of 60058 steps of the arms' 1 kHz clock were late |
-| `vla_right_grasp`, sixth sample, with the fingers of the Robotiq 2F-85 (79 N, self-locking) | Exit status 0; 20 predictions, 400 actions; 81.7 s for the skill. The skill did not reach its goal (`ok: False`). Pi0.5 closed the right gripper past half of its stroke 10 times, at the blue plate's rim. In 3 of the closings the arm lifted the plate clear of the table, its centre 47, 83 and 58 mm up, with the tool point 100, 132 and 106 mm above the table top; the plate stayed between the fingers until Pi0.5 opened the gripper again, 0.3 to 1 s after the top. RPent's stop rule needs the tool point 150 mm above its height at the first closing, which was 26 mm. The 400 actions ended with the plate in the closed gripper, tilted 10.5 degrees, its far edge on the table. The late steps of the arms' clock were not read in this run |
+| `vla_right_grasp`, sixth sample, with a drive written for the simulated fingers (79 N, fingers locked under load; since replaced by parameters of the gripper model) | Exit status 0; 20 predictions, 400 actions; 81.7 s for the skill. The skill did not reach its goal (`ok: False`). Pi0.5 closed the right gripper past half of its stroke 10 times, at the blue plate's rim. In 3 of the closings the arm lifted the plate clear of the table, its centre 47, 83 and 58 mm up, with the tool point 100, 132 and 106 mm above the table top; the plate stayed between the fingers until Pi0.5 opened the gripper again, 0.3 to 1 s after the top. RPent's stop rule needs the tool point 150 mm above its height at the first closing, which was 26 mm. The 400 actions ended with the plate in the closed gripper, tilted 10.5 degrees, its far edge on the table. The late steps of the arms' clock were not read in this run |
+| `vla_right_grasp`, seventh sample, with the same drive | Exit status 0; 20 predictions, 400 actions; 80.8 s for the skill. The skill did not reach its goal (`ok: False`). Pi0.5 closed the right gripper past half of its stroke 12 times, 11 of them at the blue plate's rim. After the third closing the arm lifted the plate 143 mm off the table, with the tool point 192 mm above the table top, 177 mm above its height at the first closing; the plate stayed between the fingers. Pi0.5 then opened the gripper and the plate fell. The left gripper was not closed during the skill. RPent's stop rule did not count the lift, although it was above the rule's 0.15 m; why is not found. 982 of 153667 steps of the arms' 1 kHz clock were late. The run stored the state and the pictures of three cameras every 0.1 and 0.3 s (`~/rpent-sim-runs/pi05-8/`): at the top of the lift, the `base` camera shows the plate at the right edge of its picture and not the right gripper |
 
 The first three `vla_right_grasp` samples ran with pinhole wrist cameras of 90
 degrees, which draw an object 1.13 times as wide and 1.51 times as high as the
@@ -221,14 +227,15 @@ with the stated masses.
 The first five samples ran with the fingers of the gripper model: a spring
 that pressed the plate's rim of 2.5 mm with 19 N, where the rig's gripper
 presses with 79 N, and that reported a closed gripper as an opening of 0 mm.
-After the fifth sample the fingers got the behaviour of the Robotiq 2F-85 (see
-"The simulated rig against the real rig"), and the sixth sample ran with it.
-The skill reached its goal in 1 of 5 samples with the spring and in 0 of 1
-with the Robotiq's behaviour; Pi0.5 is sampled, and one sample does not show
-whether the goal is reached more or less often. What the sixth sample shows
-is that the plate no longer leaves the closed gripper: why Pi0.5 opened the
-gripper during the lift is not found, because the run did not store what the
-cameras showed at those moments.
+The sixth and the seventh sample ran with a drive written for the simulated
+fingers. In both, the plate no longer left the closed gripper, and Pi0.5
+opened the gripper during or after the lift. The skill reached its goal in 1
+of 5 samples with the spring and in 0 of 2 with that drive; Pi0.5 is sampled,
+and these counts do not show whether the goal is reached more or less often.
+
+That drive was control logic of the simulated rig. It is replaced by
+parameters of the gripper model (see "The simulated rig against the real
+rig"). No `vla_right_grasp` sample has run with them yet.
 
 ### Not working or not tested
 
