@@ -128,19 +128,22 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 |---|---|
 | SAM 3 server with the real worker (`smoke_sam3.py`) | 3 text prompts, 3 found; the point prompt is refused. 0.159 s for a repeated prompt; 19.6 s and 15.8 s for a prompt that builds the model. The worker held 8078 MiB of host memory at its peak |
 | DuoBench `transfer_gate`, 10 episodes, seeds 1 to 10 | 1 completed handover (seed 7), 9 not completed. Details and the video: [`duobench/README.md`](duobench/README.md) |
-| Simulated rig, cameras on the Radeon | 15.0 frames per second for each of the four cameras; 0 of 2001 steps of the arms' 1 kHz clock late, over 2 s. Measured before the wrist cameras became fisheye cameras and the plates deep plates; with them the cameras give 3.0 to 3.8 frames per second on the CPU (over 6 s), and the rate on the Radeon has not been measured again |
+| Simulated rig, cameras on the Radeon | 15.0 frames per second for each of the four cameras; 0 of 2001 steps of the arms' 1 kHz clock late, over 2 s, without Pi0.5. With the fisheye wrist cameras and Pi0.5's server on the same Radeon: 15.0 frames per second for each camera (over 4 s), and 632 of 121969 steps late over the fourth `vla_right_grasp` sample. On the CPU the cameras give 3.0 to 3.8 frames per second (over 6 s) |
 | RPent's manual call `move_delta`, left arm, 10 mm (no model, cameras on the CPU) | Exit status 0. The arm moved 8.2 mm; RPent reported `final_error_m` 0.0020. RPent stored the pictures of the four cameras and the depth of `d455` |
 | Loading the published Pi0.5 checkpoint in RPent's server | Fails on this host. The process held 13.6 GiB when the model was built and 21.5 GiB after the file was read, and passed the limit of 25 GiB in RLinf's key conversion. Without a limit it filled the memory and the swap of the host |
 | Loading the converted checkpoint (`pi05_checkpoint_layout.py`) | Conversion: 27.6 s wall clock, 11.3 GiB peak, 6.95 GB written. The server is ready after 21.3 s with a peak of 19.8 GiB of host memory. 7.5 GiB of VRAM were in use with the server and the four camera renderers |
 | RPent's manual call `vla_right_grasp` with Pi0.5, first sample, tool frame at Franka's default | Exit status 0; 20 predictions, 400 actions, all finite; 94.5 s wall clock. The skill did not reach its goal (`ok: False`): the right gripper stopped about 10 cm above the blue plate and did not close. No object moved. In this run the arms reported a tool frame turned 135 degrees about the tool axis against the one Pi0.5 was trained on: 9 of the 12 orientation values of the first state lay outside the range of the training states (`id_0/norm_stats.json` of the checkpoint), and RLinf applies the model's steps in that frame |
 | `vla_right_grasp`, second sample, with the tool frame and the gripper mounting fitted ([`world.toml`](dual_franka_sim/world.toml), `[gripper]`) | Exit status 0; 20 predictions, 400 actions; 77.5 s for the skill. All 20 values of the first state lay inside the range of the training states. The right arm brought the gripper to the rim of the blue plate (tool point 0.048 m above the table top). The skill did not reach its goal (`ok: False`): the lowest gripper action of Pi0.5 for the right arm was -0.277, and RLinf closes the gripper at -0.5 or below, so the gripper stayed open. No object moved. The plates of this run and of the first were flat |
 | `vla_right_grasp`, third sample, with deep plates as in the demo video | Exit status 0; 20 predictions, 400 actions; 77.9 s for the skill. Pi0.5 closed the right gripper once, at step 133 of 400, with the tool point 0.144 m above the table top and no plate between the fingers, and opened it again. At the end the open fingers stood on both sides of the blue plate's rim, the tool point 0.073 m above the table top. The skill did not reach its goal (`ok: False`); no object moved |
+| `vla_right_grasp`, fourth sample, with the fisheye wrist cameras, the plate wall of 2.5 mm and the light of the recorded picture | Exit status 0; 20 predictions, 400 actions; 81.1 s for the skill. Pi0.5 brought the right gripper down to the blue plate (lowest tool point 0.012 m above the table top) and closed it 13 times. After 12 closings it opened the gripper again; in that time the plate moved 38 mm across the table and was once lifted 23 mm and dropped. After the 13th closing the gripper held the plate's rim (gripper position 233 of 255) and raised it until the plate's centre was 10 mm above its resting height; then the 400 steps were used up. The skill did not reach its goal (`ok: False`): RPent's stop rule `right_gripper_closed_then_lifted` asks for 0.15 m of lift after the first closing and counted 0.016 m |
 
-The three `vla_right_grasp` samples ran with pinhole wrist cameras of 90
+The first three `vla_right_grasp` samples ran with pinhole wrist cameras of 90
 degrees, which draw an object 1.13 times as wide and 1.51 times as high as the
 fisheye picture of the rig's wrist cameras does at the picture's centre
-(240 pixels per radian against 212.5 and 159.4). Pi0.5 has not been run with
-the fisheye wrist cameras.
+(240 pixels per radian against 212.5 and 159.4). The fourth sample is the
+only one with the fisheye wrist cameras; the plate wall, the light, the
+colours and the place of the cups changed with them, so the sample does not
+say which of these changes made Pi0.5 go down to the plate.
 
 After the third sample, the arm's motion was checked on the CPU against the
 positions MuJoCo holds: 4 scenarios, 4 pass, 0 fail. The tool point the arm
@@ -159,7 +162,7 @@ it, and could have gone 62 mm lower.
   the first prediction fails with `mat1 and mat2 must have the same dtype,
   but got Float and Half`. The runs above use RPent's own precision
   (bfloat16 for Gemma and SigLIP, float32 for the norms and the heads).
-- A successful grasp, the skills `vla_handoff` and `vla_left_place`, SAM 3
+- A grasp that RPent's stop rule accepts, the skills `vla_handoff` and `vla_left_place`, SAM 3
   against the simulated cameras, and RPent's planner with the full task have
   not been run against the simulated rig.
 - The time of one Pi0.5 prediction alone has not been measured. The recipe of
