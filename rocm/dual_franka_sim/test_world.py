@@ -233,6 +233,22 @@ def test_camera_driver_is_the_class_rpent_reads_intrinsics_from(world):
         camera.disconnect()
 
 
+def test_base_camera_stands_where_the_photos_of_the_rig_show_it(world):
+    """The place of the `base` camera, read back from the scene the world compiled."""
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    x, y, z = model.camera("base").pos
+    table = CONFIG["table"]
+    # 0.59 m above the table top (RLinf's photos from behind the arms).
+    assert z - table["top_z_m"] == pytest.approx(0.59, abs=0.03)
+    # On the bracket of the post at the table's near edge, 0.05 m beyond it.
+    assert x - table["x_range_m"][0] == pytest.approx(0.05, abs=0.04)
+    # Halfway between the arms.
+    arms = CONFIG["arms"]
+    halfway = (arms["left_position_m"][1] + arms["right_position_m"][1]) / 2
+    assert y == pytest.approx(halfway, abs=0.02)
+
+
 def test_fisheye_map_is_equidistant():
     # A ray at an angle from the axis lands at a distance from the centre
     # proportional to the angle; the width and the height each span the field.

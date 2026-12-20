@@ -106,8 +106,25 @@ height = 480
 fps = 15
 
 # The RealSense on the post between the arms.
+#
+# measured: the camera's place, in the photos of the rig in RLinf's and
+# RPent's dual-Franka guides.
+#   * Height. `dual-franka.jpg` and `dual-franka-vr.jpg` are taken from behind
+#     the arms. The camera's housing is 134 px and 159 px long in them, and
+#     1.99 times as long as the post is wide in both. The housing has the
+#     rounded ends of RealSense's D430 series, which is 90 mm long (RealSense's
+#     page of the D435); the post is then a profile of 45 mm. The middle of the
+#     housing stands 885 px and 1039 px above the table's near edge: 0.59 m
+#     above the table top in both photos, read to 0.03 m.
+#   * Along the table. In `dual-franka-deploy.jpg` and
+#     `dual-franka-deploy-rlinf.jpg`, taken from the sides, the post stands
+#     against the table's near edge, and the camera hangs on a bracket on the
+#     post's side towards the table: 0.05 m beyond the edge, read to 0.04 m.
+#   * Across the table. The post stands halfway between the arms.
+# Not published and assumed: the point the camera looks at, and its field of
+# view.
 [cameras.fixed.base]
-pos_m = [0.05, 0.345, 1.00]
+pos_m = [0.27, 0.345, 0.89]
 look_at_m = [0.62, 0.40, 0.30]
 fovy_deg = 42.0
 depth = true
