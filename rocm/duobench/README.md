@@ -45,7 +45,7 @@ Measured on 20 December 2026 on an HP Z2 Mini G1a with a Radeon 8060S
 ## Improving the result and moving to the real robot
 
 Nothing in this chapter was run here. Every figure in it is from the source
-linked beside it, except where it says "here".
+linked beside it, except where it says "here" or "derived".
 
 ### Where the policy fails
 
@@ -113,3 +113,25 @@ recordings of `transfer_gate`; its hoop, box and mat are 3D-printable.
    [real-time chunking](https://huggingface.co/docs/lerobot/rtc) alone. RLinf
    documents the correction loop for two Franka arms as
    [HG-DAgger](https://rlinf.readthedocs.io/en/latest/rst_source/examples/embodied/dual_franka_pico_dagger.html).
+
+### Compute for a fine-tuning of Pi0.5
+
+Derived from the weights file and the training settings, not measured. TOPS
+are 10^12 operations per second; here they are floating-point operations
+(`bfloat16`), one multiply and one add per weight and token.
+
+- One training sample costs about 1.9 x 10^13 operations: a forward pass of
+  4.7 x 10^12, times 4 for the backward pass and gradient checkpointing. 82 %
+  of the forward pass is the language model (1,982 million weights, 968
+  tokens: 3 cameras x 256 image tokens and 200 text tokens).
+- The total is fixed by the recipe; the TOPS follow from the time allowed:
+
+| Recipe | Steps x batch size | Operations | TOPS, 1 day | TOPS, 1 week |
+| --- | --- | --- | --- | --- |
+| DuoBench authors ([model card](https://huggingface.co/RobotControlStack/duobench-pi05-sim)) | 40,000 x 16 | 1.2 x 10^19 | 139 | 20 |
+| [LeRobot's guide](https://huggingface.co/docs/lerobot/pi05), LIBERO | 30,000 x 64 | 3.6 x 10^19 | 417 | 60 |
+| [Report](https://dream-machines.eu/blog/pi05-fine-tuning), 21 hours of data | 30,000 x 256 | 1.4 x 10^20 | 1,666 | 238 |
+
+- These are delivered operations. A chip's rated peak must be higher, and an
+  NPU's TOPS rating counts 8-bit integer inference, which is not comparable.
+  The training throughput of the Radeon 8060S is not measured.
