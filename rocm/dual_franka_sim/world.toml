@@ -55,7 +55,16 @@ tcp_yaw_deg = 90.0
 tcp_offset_m = 0.155
 
 [table]
-top_z_m = 0.30
+# Height of the table top above the arms' bases. Not published. Fitted to the
+# states Pi0.5 was trained on: in the checkpoint's `id_0/norm_stats.json`, 1 %
+# of the states have the right arm's tool point below z = 0.336 m, which is
+# where the right gripper takes a dish from the table. With the gripper
+# standing on the table top the right arm reports 0.011 m to 0.018 m above the
+# top (measured, at 41 and 27 degrees from straight down): 0.331 m to 0.338 m
+# with this value, 0.311 m to 0.318 m with the 0.30 m it had. An estimate, to
+# 0.01 m; the photos of the rig show the top 0.33 m above the bases, read to
+# 0.05 m.
+top_z_m = 0.32
 x_range_m = [0.22, 1.05]
 y_range_m = [-0.45, 1.40]
 color = [0.66, 0.64, 0.46]
@@ -124,8 +133,8 @@ fps = 15
 # Not published and assumed: the point the camera looks at, and its field of
 # view.
 [cameras.fixed.base]
-pos_m = [0.27, 0.345, 0.89]
-look_at_m = [0.62, 0.40, 0.30]
+pos_m = [0.27, 0.345, 0.91]
+look_at_m = [0.62, 0.40, 0.32]
 fovy_deg = 42.0
 depth = true
 
@@ -134,8 +143,8 @@ depth = true
 # table: the right arm is near and on the left, the left arm and the
 # cardboard box are behind the basket.
 [cameras.fixed.d455]
-pos_m = [1.20, -0.45, 0.95]
-look_at_m = [0.50, 0.55, 0.30]
+pos_m = [1.20, -0.45, 0.97]
+look_at_m = [0.50, 0.55, 0.32]
 fovy_deg = 58.0
 depth = true
 
