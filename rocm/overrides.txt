@@ -1,0 +1,10 @@
+# Overrides for `uv pip compile --overrides` on an AMD ROCm 10.2.0 host (gfx1151).
+# They replace what upstream pins for NVIDIA CUDA:
+#   openpi:  torch==2.7.1, jax[cuda12]==0.5.3 (the extra pulls jax-cuda12-plugin and nvidia-* wheels)
+#   sam3:    torch, torchvision without a version
+# The torch and torchvision versions are the ones the global uv cache already holds.
+# numpy is not overridden: RPent's own requirement `numpy<2` bounds it, and an
+# override would silence the `numpy>=2` requirement of other packages.
+torch[device-gfx1151]==2.14.0+rocm10.2.0
+torchvision==0.29.0+rocm10.2.0
+jax==0.5.3
