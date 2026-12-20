@@ -48,8 +48,10 @@ commanded_torque_friction_nm = 0.0
 #     degrees the fingers open along the x axis of the tool frame.
 yaw_deg = 90.0
 tcp_yaw_deg = 90.0
-# Distance of the tool point from the flange along its axis. 0.155 m is the
-# point between the closed finger pads of the gripper model.
+# Distance of the tool point from the flange along its axis. The rig's value
+# is not published. Measured in the gripper model with the fingers open: the
+# finger pads reach from 33.5 mm before the point at 0.155 m to 4.0 mm beyond
+# it, and the gripper ends 4.4 mm beyond it.
 tcp_offset_m = 0.155
 
 [table]
@@ -70,24 +72,33 @@ partition_height_m = 1.10
 partition_gap_m = 0.60
 partition_color = [0.05, 0.05, 0.06]
 
-# The room's light: lamps under the ceiling, and light from all sides
-# (`ambient`) for what the walls and the ceiling reflect.
+# The room's light, fitted to the picture the rig's own D455 recorded in the
+# video of the demo (the panel "recorded observation"): a bright room with
+# light from all sides (`ambient`), in which a shadow on the table is about
+# 15 % darker than the table beside it, and blue-grey walls (`room_color`)
+# where a camera looks past the table and its black partitions.
 [lighting]
-ambient = 0.45
-headlight = 0.15
+ambient = 0.38
+headlight = 0.12
+room_color = [0.17, 0.29, 0.37]
 
 [[lighting.ceiling]]
 pos_m = [0.6, 0.5, 2.3]
-intensity = 0.55
+intensity = 0.22
 shadow = true
 
 [[lighting.ceiling]]
 pos_m = [0.2, -0.6, 2.3]
-intensity = 0.25
+intensity = 0.22
+shadow = true
 
 [[lighting.ceiling]]
 pos_m = [1.2, 1.6, 2.3]
-intensity = 0.25
+intensity = 0.51
+
+[[lighting.ceiling]]
+pos_m = [1.0, -0.3, 2.3]
+intensity = 0.51
 
 [cameras]
 width = 640
@@ -101,30 +112,42 @@ look_at_m = [0.62, 0.40, 0.30]
 fovy_deg = 42.0
 depth = true
 
-# The RealSense D455 on the far side of the table, facing the arms.
+# The RealSense D455. In the picture it recorded in the video of the demo it
+# stands at the end of the table on the right arm's side and looks along the
+# table: the right arm is near and on the left, the left arm and the
+# cardboard box are behind the basket.
 [cameras.fixed.d455]
-pos_m = [1.50, 0.55, 0.85]
-look_at_m = [0.50, 0.60, 0.30]
+pos_m = [1.20, -0.45, 0.95]
+look_at_m = [0.50, 0.55, 0.30]
 fovy_deg = 58.0
 depth = true
 
 # The wrist cameras, in the frame of the gripper's mounting face (z along the
 # fingers, x along the finger opening).
+#
+# documented: the rig's wrist cameras are of type `lumos`. RLinf's
+# `LumosCamera` reads a square frame of 1280 x 1280 and resizes it to the
+# picture's 640 x 480; Lumos publishes that camera as a fisheye with a field
+# of view of 172.52 degrees horizontally and vertically
+# (lumosbot.tech/products/fastumi-pro). `fisheye_field_deg` is that field, for
+# the picture's width and for its height. Not published and assumed: that the
+# lens is equidistant, and where the camera sits on the gripper.
 [cameras.wrist.left_wrist]
 pos_m = [0.0, -0.075, 0.03]
 look_at_m = [0.0, 0.0, 0.22]
-fovy_deg = 90.0
+fisheye_field_deg = 172.52
 depth = false
 
 [cameras.wrist.right_wrist]
 pos_m = [0.0, -0.075, 0.03]
 look_at_m = [0.0, 0.0, 0.22]
-fovy_deg = 90.0
+fisheye_field_deg = 172.52
 depth = false
 
 # The scene of the demo "Sorting Dishes After a Goal Change": the dishes stand
-# in front of the right arm, the wire basket between the arms, and the
-# cardboard box on the +y side of the basket.
+# in front of the right arm, the wire basket between the arms, the cups
+# between the basket and the right arm, and the cardboard box on the +y side
+# of the basket. The colours are the ones the rig's D455 recorded.
 [[objects]]
 name = "basket"
 kind = "basket"
@@ -135,8 +158,8 @@ yaw_deg = 90.0
 name = "cardboard_box"
 kind = "cardboard_box"
 pos_m = [0.52, 1.08]
-# outside: the cardboard of the box in the video; inside it is white
-color = [0.36, 0.34, 0.25]
+# outside: the box as the rig's D455 recorded it; inside it is white
+color = [0.15, 0.27, 0.29]
 
 [[objects]]
 name = "green_bowl"
@@ -148,24 +171,24 @@ z_above_table_m = 0.006
 [[objects]]
 name = "blue_plate"
 kind = "plate"
-color = [0.66, 0.80, 0.93]
+color = [0.40, 0.63, 0.86]
 pos_m = [0.56, 0.10]
 
 [[objects]]
 name = "green_plate"
 kind = "plate"
-color = [0.66, 0.84, 0.72]
+color = [0.66, 0.91, 0.94]
 pos_m = [0.62, 0.62]
 z_above_table_m = 0.006
 
 [[objects]]
 name = "pink_cup"
 kind = "cup"
-color = [0.90, 0.72, 0.70]
-pos_m = [0.86, 0.50]
+color = [0.79, 0.52, 0.56]
+pos_m = [0.60, 0.36]
 
 [[objects]]
 name = "blue_cup"
 kind = "cup"
-color = [0.62, 0.72, 0.84]
-pos_m = [0.86, 0.38]
+color = [0.32, 0.53, 0.75]
+pos_m = [0.66, 0.27]

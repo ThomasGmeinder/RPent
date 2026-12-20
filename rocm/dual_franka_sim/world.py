@@ -459,7 +459,7 @@ def run(cfg: dict, sim_dir: Path, render: bool, egl_device: str) -> int:
             for name, spec in sim.camera_specs.items():
                 cam_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, name)
                 cameras[name] = {
-                    **scene.camera_intrinsics(cam_cfg["width"], cam_cfg["height"], spec["fovy_deg"]),
+                    **scene.camera_description(cam_cfg["width"], cam_cfg["height"], spec),
                     "fps": cam_cfg["fps"],
                     "depth": bool(spec["depth"]),
                 }

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import math
 import os
 import signal
 import sys
@@ -31,6 +32,11 @@ FRAME_HEADER_BYTES = 16
 DEPTH_UNIT_M = 0.001
 # Depth the camera reports nothing for, as a RealSense does beyond its range.
 MAX_DEPTH_M = 10.0
+# A fisheye camera is rendered as a square pinhole picture of this size and
+# field of view, which `fisheye_map` warps: MuJoCo's OpenGL renderer draws no
+# fisheye projection (MuJoCo 4.2.0: only its Warp renderer does).
+FISHEYE_SOURCE_PX = 960
+FISHEYE_SOURCE_FOVY_DEG = 150.0
 
 
 def select_egl_device(kind: str) -> int:
@@ -67,6 +73,29 @@ def read_state(state: np.ndarray) -> tuple[float, np.ndarray]:
             return sim_time, qpos
 
 
+def fisheye_map(width: int, height: int, field_deg: float) -> tuple[np.ndarray, ...]:
+    """Index arrays that warp the square source render into a fisheye picture.
+
+    The lens is equidistant: a ray at an angle from the optical axis lands at
+    a distance from the picture's centre that is proportional to the angle.
+    The picture's width and its height each span `field_deg`, as the frame of
+    a Lumos wrist camera does after RLinf's `LumosCamera` has resized its
+    square 1280 x 1280 frame to `width` x `height`. Returns, for every pixel,
+    its row and its column in the source render, and whether its ray lies
+    outside the source render; such a pixel is black.
+    """
+    x, y = np.meshgrid(
+        (np.arange(width) + 0.5) / width * 2 - 1, (np.arange(height) + 0.5) / height * 2 - 1
+    )
+    radius = np.hypot(x, y)
+    angle = radius * math.radians(field_deg) / 2
+    limit = math.radians(FISHEYE_SOURCE_FOVY_DEG) / 2
+    scale = np.tan(np.minimum(angle, 0.999 * limit)) / math.tan(limit) / np.maximum(radius, 1e-9)
+    col = np.clip(((x * scale + 1) / 2 * FISHEYE_SOURCE_PX).astype(int), 0, FISHEYE_SOURCE_PX - 1)
+    row = np.clip(((y * scale + 1) / 2 * FISHEYE_SOURCE_PX).astype(int), 0, FISHEYE_SOURCE_PX - 1)
+    return row, col, angle > limit
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sim-dir", type=Path, required=True)
@@ -98,7 +127,13 @@ def main() -> int:
     color = frame[FRAME_HEADER_BYTES:color_end].reshape(height, width, 3)
     depth_mm = frame[color_end:].view("<u2").reshape(height, width) if depth else None
 
-    renderer = mujoco.Renderer(model, height, width)
+    fisheye = None
+    if "fisheye_field_deg" in spec:
+        fisheye = fisheye_map(width, height, spec["fisheye_field_deg"])
+        model.vis.global_.offwidth = model.vis.global_.offheight = FISHEYE_SOURCE_PX
+        renderer = mujoco.Renderer(model, FISHEYE_SOURCE_PX, FISHEYE_SOURCE_PX)
+    else:
+        renderer = mujoco.Renderer(model, height, width)
     renderer_name = GL.glGetString(GL.GL_RENDERER).decode()
     if args.egl_device == "software" and "llvmpipe" not in renderer_name:
         raise RuntimeError(f"asked for the software renderer, got {renderer_name!r}")
@@ -122,6 +157,10 @@ def main() -> int:
         mujoco.mj_forward(model, data)
         renderer.update_scene(data, args.camera)
         rgb = renderer.render()
+        if fisheye is not None:
+            row, col, outside = fisheye
+            rgb = rgb[row, col]
+            rgb[outside] = 0
         if depth:
             renderer.enable_depth_rendering()
             metres = renderer.render()

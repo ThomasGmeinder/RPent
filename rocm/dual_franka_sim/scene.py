@@ -20,6 +20,7 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
+import renderer
 
 ROBOTIQ_DIR = Path.home() / ".rcs" / "assets" / "grippers" / "robotiq_2f85"
 ROBOTIQ_XML = ROBOTIQ_DIR / "robotiq_2f85.xml"
@@ -326,8 +327,9 @@ def _dish(
     height: float,
     mass: float,
     curved: bool = False,
+    wall: float = 0.004,
 ) -> None:
-    """A plate, a bowl or a cup: a flat bottom and a wall of revolution.
+    """A plate, a bowl or a cup: a flat bottom and a wall of revolution, `wall` thick.
 
     The wall is straight from the foot to the rim, or `curved`: a quarter of
     an ellipse that leaves the foot level and reaches the rim upright, as the
@@ -336,7 +338,6 @@ def _dish(
     """
     rgba = _rgba(spec["color"])
     bottom = 0.004
-    wall = 0.004
     half = wall / 2
     _geom(
         body,
@@ -472,10 +473,18 @@ def _cardboard_box(body: ET.Element, asset: ET.Element, spec: dict) -> None:
 
 
 _OBJECT_KINDS = {
-    # The plates of the demo video are deep plates: a wide foot and a wall that
-    # stands upright at the rim. The sizes are read off the video's frames.
+    # The plates of the demo video are deep plates: a wide foot and a thin wall
+    # that stands upright at the rim. The sizes are read off the video's frames.
     "plate": lambda body, asset, spec: _dish(
-        body, asset, spec, foot_r=0.062, rim_r=0.100, height=0.040, mass=0.12, curved=True
+        body,
+        asset,
+        spec,
+        foot_r=0.062,
+        rim_r=0.100,
+        height=0.040,
+        mass=0.12,
+        curved=True,
+        wall=0.0025,
     ),
     "bowl": lambda body, asset, spec: _dish(
         body, asset, spec, foot_r=0.035, rim_r=0.070, height=0.050, mass=0.10
@@ -489,9 +498,25 @@ _OBJECT_KINDS = {
 
 
 def set_lighting(scene: ET.Element, worldbody: ET.Element, lighting: dict) -> None:
-    """Replace franky-sim's three directional lights by the room's ceiling lights."""
+    """Replace franky-sim's three directional lights by the room's ceiling lights.
+
+    `room_color` is what a camera sees where the scene has nothing: the walls
+    of the room beyond the table and its partitions.
+    """
     for light in worldbody.findall("light"):
         worldbody.remove(light)
+    if "room_color" in lighting:
+        room = _fmt(lighting["room_color"])
+        ET.SubElement(
+            scene.find("asset"),
+            "texture",
+            type="skybox",
+            builtin="flat",
+            rgb1=room,
+            rgb2=room,
+            width="32",
+            height="192",
+        )
     headlight = scene.find("visual").find("headlight")
     headlight.set("ambient", _fmt((lighting["ambient"],) * 3))
     headlight.set("diffuse", _fmt((lighting["headlight"],) * 3))
@@ -636,15 +661,20 @@ def add_fixed_camera(worldbody: ET.Element, name: str, spec: dict) -> None:
 
 
 def add_wrist_camera(gripper_body: ET.Element, name: str, spec: dict) -> None:
-    """A camera on the gripper's base, with a small housing to be seen."""
+    """A camera on the gripper's base, with a small housing to be seen.
+
+    A fisheye camera gets the field of view of the pinhole picture that
+    renderer.py warps into the fisheye picture.
+    """
     pos = spec["pos_m"]
+    fovy = renderer.FISHEYE_SOURCE_FOVY_DEG if "fisheye_field_deg" in spec else spec["fovy_deg"]
     ET.SubElement(
         gripper_body,
         "camera",
         name=name,
         pos=_fmt(pos),
         xyaxes=_fmt(look_at_xyaxes(pos, spec["look_at_m"], up=spec.get("up", (0, -1, 0)))),
-        fovy=_fmt((spec["fovy_deg"],)),
+        fovy=_fmt((fovy,)),
     )
     _geom(
         gripper_body,
@@ -671,6 +701,29 @@ def camera_intrinsics(width: int, height: int, fovy_deg: float) -> dict:
         "fy": focal,
         "ppx": (width - 1) / 2,
         "ppy": (height - 1) / 2,
+    }
+
+
+def camera_description(width: int, height: int, spec: dict) -> dict:
+    """What a camera of world.toml delivers: the picture's size and its intrinsics.
+
+    A fisheye camera (`fisheye_field_deg`) has no pinhole intrinsics; it gets
+    the focal lengths its picture has at the centre, in pixels per radian, and
+    its field of view. renderer.py warps no depth, so it has no depth.
+    """
+    if "fisheye_field_deg" not in spec:
+        return camera_intrinsics(width, height, spec["fovy_deg"])
+    if spec["depth"]:
+        raise ValueError("a fisheye camera of the simulated rig renders no depth")
+    half_field = math.radians(spec["fisheye_field_deg"]) / 2
+    return {
+        "width": width,
+        "height": height,
+        "fx": (width / 2) / half_field,
+        "fy": (height / 2) / half_field,
+        "ppx": (width - 1) / 2,
+        "ppy": (height - 1) / 2,
+        "fisheye_field_deg": spec["fisheye_field_deg"],
     }
 
 

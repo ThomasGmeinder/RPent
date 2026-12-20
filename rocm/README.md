@@ -48,6 +48,13 @@ a wire basket and a cardboard box.
 - [`world.toml`](dual_franka_sim/world.toml) holds the scene: the positions of
   the arms, the table, the objects, the cameras and the light. Values that
   RPent does not document for the authors' rig are marked there as estimates.
+- The wrist cameras deliver the picture of the rig's Lumos cameras as RLinf's
+  `LumosCamera` hands it on: a fisheye picture with a field of 172.52 degrees
+  in width and in height, resized from 1280 x 1280 to 640 x 480 pixels.
+  MuJoCo's OpenGL renderer draws no fisheye, so `renderer.py` renders a
+  pinhole picture of 150 degrees and warps it; the picture is black beyond 75
+  degrees from the camera's axis. The lens is assumed to be equidistant, and
+  the place of the camera on the gripper is read off the demo video.
 - [`cluster.sh`](dual_franka_sim/cluster.sh) starts the two Ray nodes of
   RPent's [dual-Franka guide](../docs/source-en/rst_source/real_world_robots/dual_franka.rst)
   on this host.
@@ -102,14 +109,14 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 
 ### Tests that need no GPU
 
-85 scenarios, 85 pass, 0 fail.
+89 scenarios, 89 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 33 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 37 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for
@@ -121,13 +128,30 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 |---|---|
 | SAM 3 server with the real worker (`smoke_sam3.py`) | 3 text prompts, 3 found; the point prompt is refused. 0.159 s for a repeated prompt; 19.6 s and 15.8 s for a prompt that builds the model. The worker held 8078 MiB of host memory at its peak |
 | DuoBench `transfer_gate`, 10 episodes, seeds 1 to 10 | 1 completed handover (seed 7), 9 not completed. Details and the video: [`duobench/README.md`](duobench/README.md) |
-| Simulated rig, cameras on the Radeon | 15.0 frames per second for each of the four cameras; 0 of 2001 steps of the arms' 1 kHz clock late, over 2 s. On the CPU the cameras give 5 to 8 frames per second |
+| Simulated rig, cameras on the Radeon | 15.0 frames per second for each of the four cameras; 0 of 2001 steps of the arms' 1 kHz clock late, over 2 s. Measured before the wrist cameras became fisheye cameras and the plates deep plates; with them the cameras give 3.0 to 3.8 frames per second on the CPU (over 6 s), and the rate on the Radeon has not been measured again |
 | RPent's manual call `move_delta`, left arm, 10 mm (no model, cameras on the CPU) | Exit status 0. The arm moved 8.2 mm; RPent reported `final_error_m` 0.0020. RPent stored the pictures of the four cameras and the depth of `d455` |
 | Loading the published Pi0.5 checkpoint in RPent's server | Fails on this host. The process held 13.6 GiB when the model was built and 21.5 GiB after the file was read, and passed the limit of 25 GiB in RLinf's key conversion. Without a limit it filled the memory and the swap of the host |
 | Loading the converted checkpoint (`pi05_checkpoint_layout.py`) | Conversion: 27.6 s wall clock, 11.3 GiB peak, 6.95 GB written. The server is ready after 21.3 s with a peak of 19.8 GiB of host memory. 7.5 GiB of VRAM were in use with the server and the four camera renderers |
 | RPent's manual call `vla_right_grasp` with Pi0.5, first sample, tool frame at Franka's default | Exit status 0; 20 predictions, 400 actions, all finite; 94.5 s wall clock. The skill did not reach its goal (`ok: False`): the right gripper stopped about 10 cm above the blue plate and did not close. No object moved. In this run the arms reported a tool frame turned 135 degrees about the tool axis against the one Pi0.5 was trained on: 9 of the 12 orientation values of the first state lay outside the range of the training states (`id_0/norm_stats.json` of the checkpoint), and RLinf applies the model's steps in that frame |
 | `vla_right_grasp`, second sample, with the tool frame and the gripper mounting fitted ([`world.toml`](dual_franka_sim/world.toml), `[gripper]`) | Exit status 0; 20 predictions, 400 actions; 77.5 s for the skill. All 20 values of the first state lay inside the range of the training states. The right arm brought the gripper to the rim of the blue plate (tool point 0.048 m above the table top). The skill did not reach its goal (`ok: False`): the lowest gripper action of Pi0.5 for the right arm was -0.277, and RLinf closes the gripper at -0.5 or below, so the gripper stayed open. No object moved. The plates of this run and of the first were flat |
 | `vla_right_grasp`, third sample, with deep plates as in the demo video | Exit status 0; 20 predictions, 400 actions; 77.9 s for the skill. Pi0.5 closed the right gripper once, at step 133 of 400, with the tool point 0.144 m above the table top and no plate between the fingers, and opened it again. At the end the open fingers stood on both sides of the blue plate's rim, the tool point 0.073 m above the table top. The skill did not reach its goal (`ok: False`); no object moved |
+
+The three `vla_right_grasp` samples ran with pinhole wrist cameras of 90
+degrees, which draw an object 1.13 times as wide and 1.51 times as high as the
+fisheye picture of the rig's wrist cameras does at the picture's centre
+(240 pixels per radian against 212.5 and 159.4). Pi0.5 has not been run with
+the fisheye wrist cameras.
+
+After the third sample, the arm's motion was checked on the CPU against the
+positions MuJoCo holds: 4 scenarios, 4 pass, 0 fail. The tool point the arm
+reports is the point of the MuJoCo model (0.0 mm apart). While the right arm
+descends at 50 mm/s, the reported height is 1.0 to 2.9 mm above the commanded
+one, and 0.8 mm at rest. Over the free table the gripper reaches the table top
+with the tool point 6 mm above it. Over the blue plate, at the pose the third
+sample ended in, the arm went down to a tool point 11 mm above the table top
+with the rim between the open fingers. In the third sample the lowest height
+Pi0.5 commanded was 72 mm above the table top: the arm went where Pi0.5 sent
+it, and could have gone 62 mm lower.
 
 ### Not working or not tested
 

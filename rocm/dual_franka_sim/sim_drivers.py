@@ -48,8 +48,11 @@ class _SimStreamProfile:
         intrinsics.fy = float(spec["fy"])
         intrinsics.ppx = float(spec["ppx"])
         intrinsics.ppy = float(spec["ppy"])
-        # A rendered picture has no lens distortion.
-        intrinsics.model = rs.distortion.none
+        # A rendered picture has no lens distortion. A fisheye picture is an
+        # ideal equidistant one: librealsense's Kannala-Brandt model with all
+        # coefficients zero, whose focal lengths are pixels per radian.
+        fisheye = "fisheye_field_deg" in spec
+        intrinsics.model = rs.distortion.kannala_brandt4 if fisheye else rs.distortion.none
         intrinsics.coeffs = [0.0] * 5
         self._intrinsics = intrinsics
 

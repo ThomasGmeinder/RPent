@@ -17,6 +17,7 @@ Run from RPent's directory::
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 import tomllib
@@ -34,6 +35,7 @@ sys.path.insert(0, str(HERE.parent.parent))
 
 import mujoco  # noqa: E402
 import renderer  # noqa: E402
+import scene  # noqa: E402
 import simlink  # noqa: E402
 import sim_drivers  # noqa: E402
 from rlinf.robotics.parts.arms.franky import FrankyArm  # noqa: E402
@@ -210,7 +212,7 @@ def open_camera(name: str, depth: bool):
 
 
 def test_camera_driver_is_the_class_rpent_reads_intrinsics_from(world):
-    camera = open_camera("left_wrist", depth=False)
+    camera = open_camera("base", depth=False)
     try:
         assert isinstance(camera, RPentRealSenseCamera)
         frame = camera.get_observation(timeout=8)["frame"]
@@ -218,11 +220,104 @@ def test_camera_driver_is_the_class_rpent_reads_intrinsics_from(world):
         assert frame.std() > 5.0  # a picture, not one colour
         intrinsics = camera.get_color_intrinsics()
         assert intrinsics == realsense_color_intrinsics(camera)
-        # 90 degrees vertical field of view over 480 rows.
-        assert intrinsics["fy"] == pytest.approx(240.0)
+        # The camera's vertical field of view over 480 rows.
+        half_field = math.radians(CONFIG["cameras"]["fixed"]["base"]["fovy_deg"]) / 2
+        assert intrinsics["fy"] == pytest.approx(240.0 / math.tan(half_field))
         assert (intrinsics["ppx"], intrinsics["ppy"]) == (319.5, 239.5)
+        assert "none" in intrinsics["distortion_model"]
     finally:
         camera.disconnect()
+
+
+def test_fisheye_map_is_equidistant():
+    # A ray at an angle from the axis lands at a distance from the centre
+    # proportional to the angle; the width and the height each span the field.
+    field = 172.52
+    row, col, outside = renderer.fisheye_map(640, 480, field)
+    limit = math.radians(renderer.FISHEYE_SOURCE_FOVY_DEG) / 2
+    size = renderer.FISHEYE_SOURCE_PX
+
+    def source(angle_deg):
+        # Where a pinhole of the source's field of view draws a ray at this angle.
+        return (math.tan(math.radians(angle_deg)) / math.tan(limit) + 1) / 2 * size
+
+    for fraction in (0.25, 0.5, 0.75):
+        angle = fraction * field / 2
+        right = int(320 + fraction * 320)  # `fraction` of the way to the right edge
+        below = int(240 + fraction * 240)  # and of the way to the lower edge
+        assert col[240, right] == pytest.approx(source(angle), abs=4), fraction
+        assert row[240, right] == pytest.approx(size / 2, abs=2), fraction
+        assert row[below, 320] == pytest.approx(source(angle), abs=4), fraction
+        assert not outside[240, right] and not outside[below, 320]
+    # A ray the source render does not hold: 83 degrees off the axis.
+    assert outside[240, int(320 + 0.96 * 320)]
+
+
+@pytest.mark.parametrize("name", ["left_wrist", "right_wrist"])
+def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
+    """The blue plate is where a 172.52 degree fisheye squeezed to 640 x 480 shows it.
+
+    That is the frame RLinf's `LumosCamera` delivers on the rig. From the arms'
+    reset pose the plate is more than 60 degrees off the camera's axis; a
+    pinhole camera of 90 degrees does not show it at all.
+    """
+    directory, _ = world
+    simlink.command(directory, "reset_objects")
+    simlink.command(directory, "wait_objects_at_rest")
+    plate = simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"]
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    _, qpos = renderer.read_state(np.memmap(directory / "state.bin", dtype=np.uint8, mode="r"))
+    data.qpos[:] = qpos
+    mujoco.mj_forward(model, data)
+    field = CONFIG["cameras"]["wrist"][name]["fisheye_field_deg"]
+
+    def pixel(point):
+        # The camera's frame: x right, y up, looking along -z.
+        x, y, z = (point - data.camera(name).xpos) @ data.camera(name).xmat.reshape(3, 3)
+        sideways = math.hypot(x, y)
+        angle = math.atan2(sideways, -z)
+        radius = angle / (math.radians(field) / 2) / sideways
+        return (x * radius + 1) / 2 * 640, (1 - y * radius) / 2 * 480, math.degrees(angle)
+
+    camera = open_camera(name, depth=False)
+    try:
+        wait_sim(directory, 0.5)
+        frame = camera.get_observation(timeout=8)["frame"].astype(int)
+        intrinsics = camera.get_color_intrinsics()
+    finally:
+        camera.disconnect()
+    blue = (frame[..., 0] > frame[..., 2] + 40) & (frame[..., 0] > 150)
+    # The middle of the plate's eating surface, 4 mm above where it stands.
+    col, row, angle = pixel(np.array(plate) + (0, 0, 0.004))
+    assert angle > 60
+    assert blue[int(row), int(col)], "the pixel at the plate's centre is not the blue plate"
+    # The plate's rim is the outline of the blue area. A picture that is not
+    # warped, or is warped to another field, has the outline 5 to 30 pixels off.
+    inside = blue & np.roll(blue, 1, 0) & np.roll(blue, -1, 0) & np.roll(blue, 1, 1) & np.roll(blue, -1, 1)
+    edge_row, edge_col = np.nonzero(blue & ~inside)
+    mesh = ET.parse(directory / "scene.xml").getroot().find(".//asset/mesh[@name='blue_plate']")
+    vertices = np.array(mesh.get("vertex").split(), dtype=float).reshape(-1, 3)
+    rim_r, height = np.hypot(vertices[:, 0], vertices[:, 1]).max(), vertices[:, 2].max()
+    checked = 0
+    for turn in np.arange(12) * math.pi / 6:
+        rim = np.array(plate) + (rim_r * math.cos(turn), rim_r * math.sin(turn), height)
+        col, row, angle = pixel(rim)
+        if angle > renderer.FISHEYE_SOURCE_FOVY_DEG / 2 - 1.5:
+            continue  # at the black border beyond the source render
+        checked += 1
+        assert np.hypot(edge_col - col, edge_row - row).min() <= 3, (name, angle)
+    assert checked >= 6
+    # The focal lengths are pixels per radian at the picture's centre.
+    assert intrinsics["fx"] == pytest.approx(320 / (math.radians(field) / 2))
+    assert intrinsics["fy"] == pytest.approx(240 / (math.radians(field) / 2))
+    assert "kannala_brandt4" in intrinsics["distortion_model"]
+
+
+def test_fisheye_camera_has_no_depth():
+    spec = {"fisheye_field_deg": 172.52, "depth": True}
+    with pytest.raises(ValueError, match="renders no depth"):
+        scene.camera_description(640, 480, spec)
 
 
 def test_camera_without_depth_refuses_a_depth_request(world):
@@ -379,6 +474,10 @@ def test_scene_has_the_look_of_the_rig(world):
     assert accent == pytest.approx(CONFIG["arms"]["accent_color"])
     lights = [light.get("name") for light in root.iter("light")]
     assert lights == [f"ceiling_{i}" for i in range(len(CONFIG["lighting"]["ceiling"]))]
+    # Where the scene has nothing, a camera sees the colour of the room's walls.
+    skybox = next(t for t in asset.findall("texture") if t.get("type") == "skybox")
+    room = [float(v) for v in skybox.get("rgb1").split()]
+    assert room == pytest.approx(CONFIG["lighting"]["room_color"])
     meshes = {m.get("name") for m in asset.findall("mesh")}
     dishes = {s["name"] for s in CONFIG["objects"] if s["kind"] in ("plate", "bowl", "cup")}
     assert dishes <= meshes
@@ -406,6 +505,9 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         # from the foot out to the rim.
         halfway = radius[np.abs(z - height / 2) < 0.006].max()
         assert halfway > foot + 0.75 * (rim - foot), spec["name"]
+        # The wall is thin: at the rim, no more than 3 mm from inside to outside.
+        at_rim = radius[z > height - 1e-6]
+        assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
 
 
 def test_arms_keep_their_1_khz_clock(world):
