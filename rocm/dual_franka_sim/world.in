@@ -1,0 +1,8 @@
+# The simulated world of the dual-Franka stack: two Franka Research 3 arms in
+# MuJoCo that answer on libfranka's network protocol, so RLinf's arm driver
+# (`FrankyArm`, with franky and libfranka) runs against them unchanged.
+# Its own environment: RPent's `.venv-dual-franka` stays as it is.
+franky-sim==1.0.4
+
+# A release, not the release candidate 2.6.0rc1 that the resolver picks without this bound.
+numpy<2.6

@@ -1,0 +1,668 @@
+"""The MJCF parts of the simulated dual-Franka rig that franky-sim does not bring.
+
+franky-sim builds a scene of Franka Research 3 arms with the Franka Hand. The
+rig of RPent's `dual_franka` robot carries Robotiq 2F-85 grippers and stands at
+a table with dishes, a wire basket and a cardboard box. This module puts the
+Robotiq gripper in the Franka Hand's place and adds the table, the objects and
+the cameras to franky-sim's scene tree (`MujocoSimulator.scene`).
+
+The gripper model is the one of the Robot Control Stack assets
+(`~/.rcs/assets/grippers/robotiq_2f85`, installed for the DuoBench demo).
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+
+import mujoco
+import numpy as np
+
+ROBOTIQ_DIR = Path.home() / ".rcs" / "assets" / "grippers" / "robotiq_2f85"
+ROBOTIQ_XML = ROBOTIQ_DIR / "robotiq_2f85.xml"
+# Names of the gripper's assets and default classes get this prefix, because
+# the arm model has classes and materials of the same names ("visual",
+# "collision", "black").
+ROBOTIQ_PREFIX = "2f85_"
+ROBOTIQ_ROOT_CLASS = "2f85"
+# The tendon length (rad) at which the model's actuator holds the fingers for
+# control 255: gain 0.3137255 * 255 = 80 against the bias -100 * length.
+ROBOTIQ_TENDON_CLOSED = 0.8
+# Flange of the arm in the frame of `fr3_link7`, as in franky-sim's fr3.xml.
+FLANGE_Z = 0.107
+
+
+def _fmt(values) -> str:
+    return " ".join(f"{float(v):.6g}" for v in values)
+
+
+def yaw_quat(yaw_rad: float) -> tuple[float, float, float, float]:
+    """MuJoCo quaternion (w, x, y, z) of a rotation about z."""
+    return (math.cos(yaw_rad / 2), 0.0, 0.0, math.sin(yaw_rad / 2))
+
+
+def _quat_mul(a, b) -> tuple[float, float, float, float]:
+    """Product of two quaternions (w, x, y, z): first `b`, then `a`."""
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (
+        aw * bw - ax * bx - ay * by - az * bz,
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+    )
+
+
+# ----------------------------------------------------------------------
+# Robotiq 2F-85
+# ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RobotiqParts:
+    """The gripper model, renamed so it can stand in a scene with the arm."""
+
+    assets: list[ET.Element]
+    default: ET.Element
+    body: ET.Element
+    contact: list[ET.Element]
+    tendon: list[ET.Element]
+    equality: list[ET.Element]
+    actuator: list[ET.Element]
+
+
+def _rename_class(name: str) -> str:
+    return name if name == ROBOTIQ_ROOT_CLASS else ROBOTIQ_PREFIX + name
+
+
+def load_robotiq() -> RobotiqParts:
+    """Read the gripper's MJCF and prefix its assets and default classes."""
+    root = ET.parse(ROBOTIQ_XML).getroot()
+    mesh_dir = ROBOTIQ_DIR / root.find("compiler").get("meshdir", "")
+
+    assets = []
+    for elem in root.find("asset"):
+        elem = copy.deepcopy(elem)
+        elem.set("name", ROBOTIQ_PREFIX + elem.get("name"))
+        if elem.tag == "mesh":
+            elem.set("file", str(mesh_dir / elem.get("file")))
+        assets.append(elem)
+
+    default = copy.deepcopy(root.find("default").find("default"))
+    for elem in default.iter():
+        if elem.tag == "default" and "class" in elem.attrib:
+            elem.set("class", _rename_class(elem.get("class")))
+        for attr in ("mesh", "material"):
+            if attr in elem.attrib:
+                elem.set(attr, ROBOTIQ_PREFIX + elem.get(attr))
+
+    def renamed(section: str) -> list[ET.Element]:
+        out = []
+        found = root.find(section)
+        for elem in found if found is not None else []:
+            elem = copy.deepcopy(elem)
+            for sub in elem.iter():
+                for attr in ("class", "childclass"):
+                    if attr in sub.attrib:
+                        sub.set(attr, _rename_class(sub.get(attr)))
+                for attr in ("mesh", "material"):
+                    if attr in sub.attrib:
+                        sub.set(attr, ROBOTIQ_PREFIX + sub.get(attr))
+            out.append(elem)
+        return out
+
+    (body,) = renamed("worldbody")
+    return RobotiqParts(
+        assets=assets,
+        default=default,
+        body=body,
+        contact=renamed("contact"),
+        tendon=renamed("tendon"),
+        equality=renamed("equality"),
+        actuator=renamed("actuator"),
+    )
+
+
+_NAME_ATTRS = ("name", "joint", "joint1", "joint2", "body1", "body2", "tendon")
+
+
+def prefixed(elem: ET.Element, prefix: str) -> ET.Element:
+    """A copy of `elem` whose names and references to names carry `prefix`."""
+    elem = copy.deepcopy(elem)
+    for sub in elem.iter():
+        for attr in _NAME_ATTRS:
+            if attr in sub.attrib:
+                sub.set(attr, prefix + sub.get(attr))
+    return elem
+
+
+def add_robotiq_assets(scene: ET.Element, parts: RobotiqParts) -> None:
+    """Add the gripper's assets and default classes to the scene, once."""
+    asset = scene.find("asset")
+    for elem in parts.assets:
+        asset.append(copy.deepcopy(elem))
+    scene.find("default").append(copy.deepcopy(parts.default))
+    # The gripper model asks for elliptic friction cones with impratio 10, so
+    # that a pinched object does not creep out of the pads.
+    option = scene.find("option")
+    option.set("cone", "elliptic")
+    option.set("impratio", "10")
+
+
+def replace_hand_with_robotiq(
+    scene: ET.Element,
+    robot_body: ET.Element,
+    robot_prefix: str,
+    parts: RobotiqParts,
+    gripper_yaw_rad: float,
+) -> str:
+    """Take the Franka Hand off one arm of the scene and mount the Robotiq.
+
+    Returns the prefix of the gripper's names in the scene.
+    """
+    link7 = next(
+        b for b in robot_body.iter("body") if b.get("name") == robot_prefix + "fr3_link7"
+    )
+    hand = next(b for b in link7 if b.get("name") == robot_prefix + "hand")
+    link7.remove(hand)
+
+    def drop(section: str, attr: str, names: set[str]) -> None:
+        parent = scene.find(section)
+        for elem in list(parent):
+            if elem.get(attr) in names:
+                parent.remove(elem)
+
+    drop("actuator", "name", {robot_prefix + "hand"})
+    drop("tendon", "name", {robot_prefix + "split"})
+    drop("equality", "joint1", {robot_prefix + "finger_joint1"})
+
+    prefix = robot_prefix + ROBOTIQ_PREFIX
+    body = prefixed(parts.body, prefix)
+    body.set("pos", _fmt((0, 0, FLANGE_Z)))
+    body.set("quat", _fmt(yaw_quat(gripper_yaw_rad)))
+    link7.append(body)
+    for section, elems in (
+        ("contact", parts.contact),
+        ("tendon", parts.tendon),
+        ("equality", parts.equality),
+        ("actuator", parts.actuator),
+    ):
+        parent = scene.find(section)
+        for elem in elems:
+            parent.append(prefixed(elem, prefix))
+    return prefix
+
+
+@dataclass(frozen=True)
+class RobotiqGeometry:
+    """What the arm's controller must know of the gripper it carries."""
+
+    mass: float
+    # Centre of mass and inertia in the gripper's own frame (its mounting face).
+    com: np.ndarray
+    inertia: np.ndarray
+    # Height of the point between the closed finger pads above the mounting face.
+    pad_center_z: float
+
+
+def robotiq_geometry() -> RobotiqGeometry:
+    """Compile the gripper alone and read its mass and finger pad position."""
+    model = mujoco.MjModel.from_xml_path(str(ROBOTIQ_XML))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    base = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base")
+    mass = float(model.body_subtreemass[base])
+    com = data.subtree_com[base].copy()
+    inertia = np.zeros((3, 3))
+    for body in range(1, model.nbody):
+        rot = data.ximat[body].reshape(3, 3)
+        local = rot @ np.diag(model.body_inertia[body]) @ rot.T
+        offset = data.xipos[body] - com
+        inertia += local + model.body_mass[body] * (
+            np.dot(offset, offset) * np.eye(3) - np.outer(offset, offset)
+        )
+    # Close the fingers to find where the pads meet.
+    act = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, "fingers_actuator")
+    data.ctrl[act] = 255
+    for _ in range(2000):
+        mujoco.mj_step(model, data)
+    pads = [
+        data.geom_xpos[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)]
+        for name in ("left_pad1", "left_pad2", "right_pad1", "right_pad2")
+    ]
+    return RobotiqGeometry(
+        mass=mass, com=com, inertia=inertia, pad_center_z=float(np.mean(pads, axis=0)[2])
+    )
+
+
+# ----------------------------------------------------------------------
+# Table, objects and cameras
+# ----------------------------------------------------------------------
+
+# Collision geoms of the objects: group 3, as in the arm and gripper models.
+# Visual-only geoms: group 2, no contacts.
+_VISUAL = {"contype": "0", "conaffinity": "0", "group": "2"}
+_SOLID = {"group": "3", "condim": "4", "friction": "0.9 0.02 0.001"}
+_SEEN_SOLID = {**_SOLID, "group": "2"}
+
+
+def _geom(parent: ET.Element, **attrs) -> ET.Element:
+    return ET.SubElement(parent, "geom", {k: str(v) for k, v in attrs.items()})
+
+
+def _rgba(color, alpha: float = 1.0) -> str:
+    return _fmt((*color, alpha))
+
+
+def _ring(
+    body: ET.Element,
+    *,
+    radius_bottom: float,
+    radius_top: float,
+    z_bottom: float,
+    z_top: float,
+    thickness: float,
+    segments: int,
+    rgba: str,
+    mass: float,
+) -> None:
+    """A wall of revolution (the rim of a plate, the wall of a cup) from boxes."""
+    slant = math.hypot(radius_top - radius_bottom, z_top - z_bottom)
+    tilt = math.atan2(radius_top - radius_bottom, z_top - z_bottom)
+    mid_r = (radius_bottom + radius_top) / 2
+    half_width = mid_r * math.tan(math.pi / segments) + thickness / 2
+    for i in range(segments):
+        angle = 2 * math.pi * i / segments
+        _geom(
+            body,
+            type="box",
+            size=_fmt((thickness / 2, half_width, slant / 2)),
+            pos=_fmt((mid_r * math.cos(angle), mid_r * math.sin(angle), (z_bottom + z_top) / 2)),
+            quat=_fmt(_quat_mul(yaw_quat(angle), (math.cos(tilt / 2), 0.0, math.sin(tilt / 2), 0.0))),
+            mass=mass / segments,
+            **_SOLID,
+        )
+
+
+def _revolved_mesh(asset: ET.Element, name: str, profile: list[tuple[float, float]]) -> None:
+    """A mesh of revolution about z from a closed profile of (radius, z) points.
+
+    The profile runs up the outside and back down the inside of the dish.
+    """
+    segments = 64
+    vertices = []
+    for radius, z in profile:
+        for i in range(segments):
+            angle = 2 * math.pi * i / segments
+            vertices.extend((radius * math.cos(angle), radius * math.sin(angle), z))
+    faces = []
+    rings = len(profile)
+    for ring in range(rings):
+        nxt = (ring + 1) % rings
+        for i in range(segments):
+            j = (i + 1) % segments
+            a, b = ring * segments + i, ring * segments + j
+            c, d = nxt * segments + i, nxt * segments + j
+            faces.extend((a, b, d, a, d, c))
+    ET.SubElement(
+        asset,
+        "mesh",
+        name=name,
+        vertex=" ".join(f"{v:.5f}" for v in vertices),
+        face=" ".join(str(f) for f in faces),
+    )
+
+
+def _dish(
+    body: ET.Element,
+    asset: ET.Element,
+    spec: dict,
+    *,
+    foot_r: float,
+    rim_r: float,
+    height: float,
+    mass: float,
+) -> None:
+    """A plate, a bowl or a cup: a flat bottom and a wall of revolution.
+
+    What collides is a disc and a ring of boxes; what is seen is a smooth mesh
+    of the same shape.
+    """
+    rgba = _rgba(spec["color"])
+    bottom = 0.004
+    wall = 0.004
+    _geom(
+        body,
+        type="cylinder",
+        size=_fmt((foot_r, bottom / 2)),
+        pos=_fmt((0, 0, bottom / 2)),
+        mass=mass / 2,
+        **_SOLID,
+    )
+    _ring(
+        body,
+        radius_bottom=foot_r,
+        radius_top=rim_r,
+        z_bottom=bottom / 2,
+        z_top=height,
+        thickness=wall,
+        segments=20,
+        rgba=rgba,
+        mass=mass / 2,
+    )
+    half = wall / 2
+    _revolved_mesh(
+        asset,
+        spec["name"],
+        [
+            (0.0005, 0.0),
+            (foot_r + half, 0.0),
+            (rim_r + half, height),
+            (rim_r - half, height),
+            (foot_r - half, bottom),
+            (0.0005, bottom),
+        ],
+    )
+    _geom(body, type="mesh", mesh=spec["name"], rgba=rgba, **_VISUAL)
+
+
+def _open_box(
+    body: ET.Element,
+    *,
+    half_x: float,
+    half_y: float,
+    height: float,
+    wall: float,
+    rgba_out: str,
+    rgba_in: str,
+    mass: float,
+    visible: bool = True,
+) -> None:
+    """A tray open at the top: a bottom and four walls, two-coloured."""
+    show = {} if visible else {"rgba": "0 0 0 0"}
+    parts = [
+        ((half_x, half_y, wall / 2), (0, 0, wall / 2)),
+        ((wall / 2, half_y, height / 2), (half_x - wall / 2, 0, height / 2)),
+        ((wall / 2, half_y, height / 2), (-half_x + wall / 2, 0, height / 2)),
+        ((half_x, wall / 2, height / 2), (0, half_y - wall / 2, height / 2)),
+        ((half_x, wall / 2, height / 2), (0, -half_y + wall / 2, height / 2)),
+    ]
+    for size, pos in parts:
+        attrs = {"rgba": rgba_in, **(_SEEN_SOLID if visible else _SOLID), **show}
+        _geom(body, type="box", size=_fmt(size), pos=_fmt(pos), mass=mass / len(parts), **attrs)
+    if not visible:
+        return
+    # The outside colour, as thin plates on the four walls.
+    skin = 0.001
+    for size, pos in (
+        ((skin, half_y + skin, height / 2), (half_x + skin, 0, height / 2)),
+        ((skin, half_y + skin, height / 2), (-half_x - skin, 0, height / 2)),
+        ((half_x + skin, skin, height / 2), (0, half_y + skin, height / 2)),
+        ((half_x + skin, skin, height / 2), (0, -half_y - skin, height / 2)),
+    ):
+        _geom(body, type="box", size=_fmt(size), pos=_fmt(pos), rgba=rgba_out, **_VISUAL)
+
+
+def _wire_basket(body: ET.Element, spec: dict) -> None:
+    """A metal wire basket: a tray that collides, drawn as wires."""
+    half_x, half_y, height = 0.16, 0.12, 0.10
+    _open_box(
+        body,
+        half_x=half_x,
+        half_y=half_y,
+        height=height,
+        wall=0.004,
+        rgba_out="0 0 0 0",
+        rgba_in="0 0 0 0",
+        mass=0.5,
+        visible=False,
+    )
+    rgba = _rgba(spec.get("color", (0.75, 0.75, 0.77)))
+    wire = 0.0015
+
+    def line(p0, p1, radius=wire):
+        _geom(body, type="capsule", size=radius, fromto=_fmt((*p0, *p1)), rgba=rgba, **_VISUAL)
+
+    for z in (0.004, height):
+        r = 0.003 if z == height else wire
+        line((-half_x, -half_y, z), (half_x, -half_y, z), r)
+        line((-half_x, half_y, z), (half_x, half_y, z), r)
+        line((-half_x, -half_y, z), (-half_x, half_y, z), r)
+        line((half_x, -half_y, z), (half_x, half_y, z), r)
+    step = 0.027
+    for x in np.arange(-half_x + step, half_x - 1e-6, step):
+        line((x, -half_y, 0.004), (x, half_y, 0.004))
+        line((x, -half_y, 0.004), (x, -half_y, height))
+        line((x, half_y, 0.004), (x, half_y, height))
+    for y in np.arange(-half_y + step, half_y - 1e-6, step):
+        line((-half_x, y, 0.004), (-half_x, y, height))
+        line((half_x, y, 0.004), (half_x, y, height))
+    line((-half_x, 0, 0.004), (half_x, 0, 0.004))
+
+
+def _cardboard_box(body: ET.Element, asset: ET.Element, spec: dict) -> None:
+    _open_box(
+        body,
+        half_x=0.15,
+        half_y=0.15,
+        height=0.10,
+        wall=0.005,
+        rgba_out=_rgba(spec.get("color", (0.07, 0.07, 0.08))),
+        rgba_in=_rgba(spec.get("inside_color", (0.93, 0.93, 0.91))),
+        mass=0.35,
+    )
+
+
+_OBJECT_KINDS = {
+    "plate": lambda body, asset, spec: _dish(
+        body, asset, spec, foot_r=0.060, rim_r=0.100, height=0.022, mass=0.12
+    ),
+    "bowl": lambda body, asset, spec: _dish(
+        body, asset, spec, foot_r=0.035, rim_r=0.070, height=0.050, mass=0.10
+    ),
+    "cup": lambda body, asset, spec: _dish(
+        body, asset, spec, foot_r=0.028, rim_r=0.038, height=0.085, mass=0.06
+    ),
+    "basket": lambda body, asset, spec: _wire_basket(body, spec),
+    "cardboard_box": _cardboard_box,
+}
+
+
+def set_lighting(scene: ET.Element, worldbody: ET.Element, lighting: dict) -> None:
+    """Replace franky-sim's three directional lights by the room's ceiling lights."""
+    for light in worldbody.findall("light"):
+        worldbody.remove(light)
+    headlight = scene.find("visual").find("headlight")
+    headlight.set("ambient", _fmt((lighting["ambient"],) * 3))
+    headlight.set("diffuse", _fmt((lighting["headlight"],) * 3))
+    for index, spec in enumerate(lighting["ceiling"]):
+        ET.SubElement(
+            worldbody,
+            "light",
+            name=f"ceiling_{index}",
+            pos=_fmt(spec["pos_m"]),
+            dir="0 0 -1",
+            directional="false",
+            diffuse=_fmt((spec["intensity"],) * 3),
+            specular="0.1 0.1 0.1",
+            attenuation="1 0 0.03",
+            castshadow="true" if spec.get("shadow", False) else "false",
+        )
+
+
+def set_arm_accent(asset: ET.Element, color) -> None:
+    """Colour the parts franky-sim's arm model draws dark (its material `black`).
+
+    The model has the dark joint covers of the Panda; the FR3 of the rig is
+    white all over.
+    """
+    material = next(m for m in asset.findall("material") if m.get("name") == "black")
+    material.set("rgba", _rgba(color))
+
+
+def add_table(worldbody: ET.Element, asset: ET.Element, table: dict) -> None:
+    """The table top, the black partitions behind it and the stands of the arms."""
+    x0, x1 = table["x_range_m"]
+    y0, y1 = table["y_range_m"]
+    top = table["top_z_m"]
+    thickness = 0.04
+    if table.get("texture"):
+        ET.SubElement(asset, "texture", name="table_wood", type="2d", file=str(table["texture"]))
+        ET.SubElement(
+            asset,
+            "material",
+            name="table_wood",
+            texture="table_wood",
+            texrepeat=_fmt(table.get("texture_repeat", (1, 1))),
+            specular="0.15",
+            shininess="0.2",
+        )
+        material = {"material": "table_wood"}
+    else:
+        material = {"rgba": _rgba(table["color"])}
+    _geom(
+        worldbody,
+        name="table_top",
+        type="box",
+        size=_fmt(((x1 - x0) / 2, (y1 - y0) / 2, thickness / 2)),
+        pos=_fmt(((x0 + x1) / 2, (y0 + y1) / 2, top - thickness / 2)),
+        friction="0.8 0.02 0.001",
+        condim="4",
+        group="2",
+        **material,
+    )
+    floor = table["floor_z_m"]
+    wall_rgba = _rgba(table["partition_color"])
+    wall_top = top + table["partition_height_m"]
+    wall_half_z = (wall_top - floor) / 2
+    wall_z = (wall_top + floor) / 2
+    gap = table["partition_gap_m"]
+    for name, size, pos in (
+        ("partition_far", (0.01, (y1 - y0) / 2 + gap, wall_half_z), (x1 + gap, (y0 + y1) / 2, wall_z)),
+        ("partition_right", ((x1 - x0) / 2 + gap, 0.01, wall_half_z), ((x0 + x1) / 2, y0 - gap, wall_z)),
+    ):
+        _geom(worldbody, name=name, type="box", size=_fmt(size), pos=_fmt(pos), rgba=wall_rgba, **_VISUAL)
+    for leg_x in (x0 + 0.05, x1 - 0.05):
+        for leg_y in (y0 + 0.05, y1 - 0.05):
+            _geom(
+                worldbody,
+                type="box",
+                size=_fmt((0.025, 0.025, (top - thickness - floor) / 2)),
+                pos=_fmt((leg_x, leg_y, (top - thickness + floor) / 2)),
+                rgba="0.8 0.8 0.8 1",
+                **_VISUAL,
+            )
+
+
+def add_floor(worldbody: ET.Element, table: dict, arm_positions: list) -> None:
+    """Lower franky-sim's ground plane to the floor and put the arms on stands."""
+    floor = table["floor_z_m"]
+    ground = next(g for g in worldbody.findall("geom") if g.get("name") == "ground")
+    ground.set("pos", _fmt((0, 0, floor)))
+    ground.attrib.pop("material", None)
+    ground.set("rgba", _rgba(table["floor_color"]))
+    for i, position in enumerate(arm_positions):
+        _geom(
+            worldbody,
+            name=f"arm_stand_{i}",
+            type="box",
+            size=_fmt((0.12, 0.12, (position[2] - floor) / 2)),
+            pos=_fmt((position[0] - 0.03, position[1], (position[2] + floor) / 2)),
+            rgba="0.78 0.79 0.8 1",
+            **_VISUAL,
+        )
+
+
+def add_objects(
+    worldbody: ET.Element, asset: ET.Element, objects: list[dict], table_top_z: float
+) -> list[str]:
+    """Add each object as a free body standing on the table; return the names."""
+    names = []
+    for spec in objects:
+        name = spec["name"]
+        x, y = spec["pos_m"]
+        z = table_top_z + spec.get("z_above_table_m", 0.0) + 0.002
+        body = ET.SubElement(
+            worldbody,
+            "body",
+            name=name,
+            pos=_fmt((x, y, z)),
+            quat=_fmt(yaw_quat(math.radians(spec.get("yaw_deg", 0.0)))),
+        )
+        ET.SubElement(body, "freejoint", name=name)
+        _OBJECT_KINDS[spec["kind"]](body, asset, spec)
+        names.append(name)
+    return names
+
+
+def look_at_xyaxes(pos, target, up=(0.0, 0.0, 1.0)) -> np.ndarray:
+    """MuJoCo camera axes (x to the right, y up) for a camera looking at a point."""
+    forward = np.asarray(target, dtype=float) - np.asarray(pos, dtype=float)
+    forward /= np.linalg.norm(forward)
+    right = np.cross(forward, np.asarray(up, dtype=float))
+    right /= np.linalg.norm(right)
+    return np.concatenate([right, np.cross(right, forward)])
+
+
+def add_fixed_camera(worldbody: ET.Element, name: str, spec: dict) -> None:
+    ET.SubElement(
+        worldbody,
+        "camera",
+        name=name,
+        pos=_fmt(spec["pos_m"]),
+        xyaxes=_fmt(look_at_xyaxes(spec["pos_m"], spec["look_at_m"])),
+        fovy=_fmt((spec["fovy_deg"],)),
+    )
+
+
+def add_wrist_camera(gripper_body: ET.Element, name: str, spec: dict) -> None:
+    """A camera on the gripper's base, with a small housing to be seen."""
+    pos = spec["pos_m"]
+    ET.SubElement(
+        gripper_body,
+        "camera",
+        name=name,
+        pos=_fmt(pos),
+        xyaxes=_fmt(look_at_xyaxes(pos, spec["look_at_m"], up=spec.get("up", (0, -1, 0)))),
+        fovy=_fmt((spec["fovy_deg"],)),
+    )
+    _geom(
+        gripper_body,
+        type="box",
+        size="0.03 0.012 0.015",
+        pos=_fmt((pos[0], pos[1], pos[2] - 0.02)),
+        rgba="0.1 0.1 0.1 1",
+        **_VISUAL,
+    )
+
+
+def camera_intrinsics(width: int, height: int, fovy_deg: float) -> dict:
+    """Pinhole intrinsics of a MuJoCo camera (square pixels, centred).
+
+    The principal point is given for pixel indices, as librealsense gives it:
+    the centre of pixel 0 is at 0, so the optical axis meets the picture half
+    a pixel before its middle index.
+    """
+    focal = (height / 2) / math.tan(math.radians(fovy_deg) / 2)
+    return {
+        "width": width,
+        "height": height,
+        "fx": focal,
+        "fy": focal,
+        "ppx": (width - 1) / 2,
+        "ppy": (height - 1) / 2,
+    }
+
+
+def optical_pose_in_world(cam_pos: np.ndarray, cam_mat: np.ndarray) -> np.ndarray:
+    """4x4 pose of the camera's optical frame (x right, y down, z forward).
+
+    MuJoCo's camera frame has y up and looks along -z.
+    """
+    pose = np.eye(4)
+    pose[:3, :3] = np.asarray(cam_mat).reshape(3, 3) @ np.diag([1.0, -1.0, -1.0])
+    pose[:3, 3] = cam_pos
+    return pose

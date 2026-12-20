@@ -1,0 +1,160 @@
+# The simulated rig of RPent's `dual_franka` robot.
+#
+# Lengths are metres in the frame `right_base`: the base of the right arm is
+# the origin, x points from the arms to the table, y to the left arm, z up.
+#
+# "documented" marks a value read from RPent's robot configuration
+# (robots/dual_franka/config/example.yaml). The other values are not
+# published for the authors' rig; they are read off its photo and video and
+# are the ones to fit.
+
+[arms]
+# documented: perception.base_frames.T_right_base_left_base
+left_position_m = [0.01, 0.69, 0.0]
+right_position_m = [0.0, 0.0, 0.0]
+# documented: workspace.joint_reset_qpos
+left_reset_q = [-0.22, 0.09, 0.35, -1.62, 0.21, 2.2, -0.56]
+right_reset_q = [-0.16, 0.23, -0.16, -1.48, -0.12, 2.41, 0.21]
+# Loopback addresses the arms answer on, where the real rig has the arms'
+# network addresses (`robot.arms.<side>.ip`).
+left_host = "127.0.10.2"
+right_host = "127.0.10.1"
+# The colour of the arm model's dark joint covers; the FR3 of the rig is white.
+accent_color = [0.86, 0.87, 0.88]
+# Dry joint friction, in newton metres, that is left for a torque commanded
+# over libfranka to overcome. The real arm adds the torque that compensates
+# its motor friction to every commanded torque (Franka's libfranka
+# documentation, "External Controller": tau_c = tau_d + tau_f + tau_g).
+# franky-sim adds the gravity term only, and its arm model has 1.137 N m of dry
+# friction per joint; with that, RLinf's Cartesian impedance controller stops
+# up to 25 mm short of a target 30 mm away (measured). 0 is full compensation.
+commanded_torque_friction_nm = 0.0
+
+[gripper]
+# Rotation of the Robotiq 2F-85 about the flange axis, from the orientation of
+# its model. 45 degrees puts the finger opening along the y axis of the tool
+# frame, as with the Franka Hand.
+yaw_deg = 45.0
+# Tool point of the arm (libfranka's `F_T_EE`): distance from the flange along
+# its axis, and rotation about it. 0.155 m is the point between the closed
+# finger pads of the gripper model; -45 degrees is Franka's default.
+tcp_offset_m = 0.155
+tcp_yaw_deg = -45.0
+
+[table]
+top_z_m = 0.30
+x_range_m = [0.22, 1.05]
+y_range_m = [-0.45, 1.40]
+color = [0.66, 0.64, 0.46]
+# The table's wood, a path relative to this file: the grain of the table in the
+# photo of the rig in RPent's documentation (dual-franka-deploy.jpg), in the
+# colour the table has in the video of the demo. Without `texture` the table
+# has `color`.
+texture = "table_wood.png"
+texture_repeat = [1, 1]
+floor_z_m = -0.45
+floor_color = [0.30, 0.31, 0.33]
+partition_height_m = 1.10
+# Distance of the black partitions from the table's edges.
+partition_gap_m = 0.60
+partition_color = [0.05, 0.05, 0.06]
+
+# The room's light: lamps under the ceiling, and light from all sides
+# (`ambient`) for what the walls and the ceiling reflect.
+[lighting]
+ambient = 0.45
+headlight = 0.15
+
+[[lighting.ceiling]]
+pos_m = [0.6, 0.5, 2.3]
+intensity = 0.55
+shadow = true
+
+[[lighting.ceiling]]
+pos_m = [0.2, -0.6, 2.3]
+intensity = 0.25
+
+[[lighting.ceiling]]
+pos_m = [1.2, 1.6, 2.3]
+intensity = 0.25
+
+[cameras]
+width = 640
+height = 480
+fps = 15
+
+# The RealSense on the post between the arms.
+[cameras.fixed.base]
+pos_m = [0.05, 0.345, 1.00]
+look_at_m = [0.62, 0.40, 0.30]
+fovy_deg = 42.0
+depth = true
+
+# The RealSense D455 on the far side of the table, facing the arms.
+[cameras.fixed.d455]
+pos_m = [1.50, 0.55, 0.85]
+look_at_m = [0.50, 0.60, 0.30]
+fovy_deg = 58.0
+depth = true
+
+# The wrist cameras, in the frame of the gripper's mounting face (z along the
+# fingers, x along the finger opening).
+[cameras.wrist.left_wrist]
+pos_m = [0.0, -0.075, 0.03]
+look_at_m = [0.0, 0.0, 0.22]
+fovy_deg = 90.0
+depth = false
+
+[cameras.wrist.right_wrist]
+pos_m = [0.0, -0.075, 0.03]
+look_at_m = [0.0, 0.0, 0.22]
+fovy_deg = 90.0
+depth = false
+
+# The scene of the demo "Sorting Dishes After a Goal Change": the dishes stand
+# in front of the right arm, the wire basket between the arms, and the
+# cardboard box on the +y side of the basket.
+[[objects]]
+name = "basket"
+kind = "basket"
+pos_m = [0.62, 0.62]
+yaw_deg = 90.0
+
+[[objects]]
+name = "cardboard_box"
+kind = "cardboard_box"
+pos_m = [0.52, 1.08]
+# outside: the cardboard of the box in the video; inside it is white
+color = [0.36, 0.34, 0.25]
+
+[[objects]]
+name = "green_bowl"
+kind = "bowl"
+color = [0.62, 0.78, 0.60]
+pos_m = [0.52, 1.08]
+z_above_table_m = 0.006
+
+[[objects]]
+name = "blue_plate"
+kind = "plate"
+color = [0.66, 0.80, 0.93]
+pos_m = [0.56, 0.10]
+
+[[objects]]
+name = "green_plate"
+kind = "plate"
+color = [0.66, 0.84, 0.72]
+pos_m = [0.62, 0.62]
+z_above_table_m = 0.006
+
+[[objects]]
+name = "pink_cup"
+kind = "cup"
+color = [0.90, 0.72, 0.70]
+pos_m = [0.86, 0.50]
+
+[[objects]]
+name = "blue_cup"
+kind = "cup"
+color = [0.62, 0.72, 0.84]
+pos_m = [0.86, 0.38]
