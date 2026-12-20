@@ -32,6 +32,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent.parent))
 
+import mujoco  # noqa: E402
+import renderer  # noqa: E402
 import simlink  # noqa: E402
 import sim_drivers  # noqa: E402
 from rlinf.robotics.parts.arms.franky import FrankyArm  # noqa: E402
@@ -112,6 +114,50 @@ def test_tool_point_is_the_configured_distance_from_the_flange(world, arms):
         tool_axis = Rotation.from_quat(pose[3:]).as_matrix()[:, 2]
         assert tool_axis[2] < -0.5, side
         assert 0.3 < pose[0] < 0.8 and 0.2 < pose[2] < 0.8, side
+
+
+# The 1 % and 99 % quantiles of the tool frame's first two axes (x, then y) in
+# the states Pi0.5 was trained on: `id_0/norm_stats.json` of the checkpoint
+# RLinf/RLinf-Pi05-RealWorld-DualFranka-Clean_Desk, each arm in its own base.
+TRAINED_TOOL_AXES = {
+    "left": (
+        [-0.731, -0.999, -0.864, -0.945, -0.612, -0.933],
+        [0.596, -0.357, 0.656, -0.335, 0.576, -0.235],
+    ),
+    "right": (
+        [-0.744, -0.999, -0.866, -0.997, -0.356, -0.839],
+        [0.573, -0.338, 0.146, -0.417, 0.829, 0.239],
+    ),
+}
+
+
+def test_arms_report_the_tool_frame_pi05_was_trained_on(world, arms):
+    # RLinf hands Pi0.5 the tool frame as its first two axes and applies the
+    # model's steps in that frame (rigid_body_delta.py: T_abs = T_state @
+    # T_delta), so a frame turned about the tool axis turns every step.
+    for side, arm in arms.items():
+        rotation = Rotation.from_quat(arm.get_state().tcp_pose[3:]).as_matrix()
+        axes = np.concatenate([rotation[:, 0], rotation[:, 1]])
+        low, high = TRAINED_TOOL_AXES[side]
+        assert np.all(axes >= low) and np.all(axes <= high), (side, axes.round(3))
+
+
+def test_fingers_open_along_the_x_axis_of_the_tool_frame(world, arms):
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    _, qpos = renderer.read_state(np.memmap(directory / "state.bin", dtype=np.uint8, mode="r"))
+    data.qpos[:] = qpos
+    mujoco.mj_forward(model, data)
+    openings = []
+    for robot in ("robot0", "robot1"):
+        left, right = (data.body(f"{robot}_2f85_{pad}_pad").xpos for pad in ("left", "right"))
+        openings.append((right - left) / np.linalg.norm(right - left))
+    for side, arm in arms.items():
+        tool_x = Rotation.from_quat(arm.get_state().tcp_pose[3:]).as_matrix()[:, 0]
+        # Both bases have the orientation of the world, so the axis compares
+        # with the finger pads as MuJoCo places them.
+        assert max(abs(float(opening @ tool_x)) for opening in openings) > 0.99, side
 
 
 def test_driver_moves_each_arm_to_a_tcp_target(world, arms):

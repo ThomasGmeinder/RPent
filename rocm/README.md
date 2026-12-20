@@ -102,14 +102,14 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 
 ### Tests that need no GPU
 
-82 scenarios, 82 pass, 0 fail.
+84 scenarios, 84 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 30 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 32 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for
@@ -125,7 +125,7 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 | RPent's manual call `move_delta`, left arm, 10 mm (no model, cameras on the CPU) | Exit status 0. The arm moved 8.2 mm; RPent reported `final_error_m` 0.0020. RPent stored the pictures of the four cameras and the depth of `d455` |
 | Loading the published Pi0.5 checkpoint in RPent's server | Fails on this host. The process held 13.6 GiB when the model was built and 21.5 GiB after the file was read, and passed the limit of 25 GiB in RLinf's key conversion. Without a limit it filled the memory and the swap of the host |
 | Loading the converted checkpoint (`pi05_checkpoint_layout.py`) | Conversion: 27.6 s wall clock, 11.3 GiB peak, 6.95 GB written. The server is ready after 21.3 s with a peak of 19.8 GiB of host memory. 7.5 GiB of VRAM were in use with the server and the four camera renderers |
-| RPent's manual call `vla_right_grasp` with Pi0.5, one sample | Exit status 0; 20 predictions, 400 actions, all finite; 94.5 s wall clock. The skill did not reach its goal (`ok: False`): the right gripper stopped about 10 cm above the blue plate and did not close. No object moved |
+| RPent's manual call `vla_right_grasp` with Pi0.5, one sample | Exit status 0; 20 predictions, 400 actions, all finite; 94.5 s wall clock. The skill did not reach its goal (`ok: False`): the right gripper stopped about 10 cm above the blue plate and did not close. No object moved. In this run the arms reported a tool frame turned 135 degrees about the tool axis against the one Pi0.5 was trained on: 9 of the 12 orientation values of the first state lay outside the range of the training states (`id_0/norm_stats.json` of the checkpoint), and RLinf applies the model's steps in that frame |
 
 ### Not working or not tested
 
@@ -133,6 +133,9 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
   the first prediction fails with `mat1 and mat2 must have the same dtype,
   but got Float and Half`. The runs above use RPent's own precision
   (bfloat16 for Gemma and SigLIP, float32 for the norms and the heads).
+- The tool frame and the gripper mounting are now fitted to the training
+  states and to the photo of the rig ([`world.toml`](dual_franka_sim/world.toml),
+  `[gripper]`); `vla_right_grasp` has not been run again with them.
 - A successful grasp, the skills `vla_handoff` and `vla_left_place`, SAM 3
   against the simulated cameras, and RPent's planner with the full task have
   not been run against the simulated rig.

@@ -32,14 +32,25 @@ commanded_torque_friction_nm = 0.0
 
 [gripper]
 # Rotation of the Robotiq 2F-85 about the flange axis, from the orientation of
-# its model. 45 degrees puts the finger opening along the y axis of the tool
-# frame, as with the Franka Hand.
-yaw_deg = 45.0
-# Tool point of the arm (libfranka's `F_T_EE`): distance from the flange along
-# its axis, and rotation about it. 0.155 m is the point between the closed
-# finger pads of the gripper model; -45 degrees is Franka's default.
+# its model, and rotation of the arm's tool frame (libfranka's `F_T_EE`) about
+# the same axis. The rig's values are not published; both are fitted:
+#   * tcp_yaw_deg to the states Pi0.5 was trained on. In the checkpoint's
+#     `id_0/norm_stats.json` the x axis of each arm's tool frame points to the
+#     arm's right and the y axis back and down. With 90 degrees the arms
+#     report that frame at `workspace.joint_reset_qpos`; with Franka's default
+#     of -45 degrees, 9 of the 12 orientation values of the two arms lie
+#     outside the range between the 1 % and the 99 % quantile of the training
+#     states.
+#   * yaw_deg to the photo of the rig (`dual-franka-deploy.jpg` of RPent's
+#     dual-Franka guide), taken from the left arm's side: the
+#     fingers of the left arm lie behind one another seen from the side, and
+#     the wrist camera sits on the forward, upper side of the gripper. With 90
+#     degrees the fingers open along the x axis of the tool frame.
+yaw_deg = 90.0
+tcp_yaw_deg = 90.0
+# Distance of the tool point from the flange along its axis. 0.155 m is the
+# point between the closed finger pads of the gripper model.
 tcp_offset_m = 0.155
-tcp_yaw_deg = -45.0
 
 [table]
 top_z_m = 0.30
