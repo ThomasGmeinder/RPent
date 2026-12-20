@@ -13,6 +13,7 @@ The gripper model is the one of the Robot Control Stack assets
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -29,9 +30,22 @@ ROBOTIQ_XML = ROBOTIQ_DIR / "robotiq_2f85.xml"
 # "collision", "black").
 ROBOTIQ_PREFIX = "2f85_"
 ROBOTIQ_ROOT_CLASS = "2f85"
-# The tendon length (rad) at which the model's actuator holds the fingers for
-# control 255: gain 0.3137255 * 255 = 80 against the bias -100 * length.
-ROBOTIQ_TENDON_CLOSED = 0.8
+# The gripper's actuator pulls the tendon `split`, whose length is the mean
+# angle of the two driver joints (rad).
+ROBOTIQ_ACTUATOR = "fingers_actuator"
+ROBOTIQ_TENDON = "split"
+ROBOTIQ_PADS = ("left_pad1", "left_pad2", "right_pad1", "right_pad2")
+# Mass, centre of mass and moments of inertia of the 2F-85 with its coupling,
+# fingers open (2F-85 & 2F-140 Instruction Manual, 2026-03-17, section 5.2.3
+# and Fig. 5-13), in the frame the manual gives the tool point in: origin on
+# the face the coupling is bolted to the robot with, z towards the fingers, x
+# along the fingers' stroke. The manual does not say about which point the
+# moments are taken. They are taken here about that origin: about the centre
+# of mass, 4180 kg mm2 would need the 921 g at 67 mm from it on both sides,
+# in a gripper that is 149 mm long.
+ROBOTIQ_MASS_KG = 0.921
+ROBOTIQ_COM_M = (0.0, 0.0, 0.060)
+ROBOTIQ_INERTIA_KG_M2 = (4180e-6, 5080e-6, 1250e-6)
 # Flange of the arm in the frame of `fr3_link7`, as in franky-sim's fr3.xml.
 FLANGE_Z = 0.107
 
@@ -79,10 +93,59 @@ def _rename_class(name: str) -> str:
     return name if name == ROBOTIQ_ROOT_CLASS else ROBOTIQ_PREFIX + name
 
 
+def _origin_inertia(model, data, bodies) -> tuple[float, np.ndarray, np.ndarray]:
+    """Mass, mass times centre of mass, and inertia about the origin of `bodies`."""
+    mass, moment, inertia = 0.0, np.zeros(3), np.zeros((3, 3))
+    for body in bodies:
+        rot = data.ximat[body].reshape(3, 3)
+        at = data.xipos[body]
+        mass += model.body_mass[body]
+        moment += model.body_mass[body] * at
+        inertia += rot @ np.diag(model.body_inertia[body]) @ rot.T
+        inertia += model.body_mass[body] * (np.dot(at, at) * np.eye(3) - np.outer(at, at))
+    return mass, moment, inertia
+
+
+@functools.lru_cache(maxsize=1)
+def _robotiq_xml() -> str:
+    """The gripper's MJCF with the mass Robotiq's manual gives the gripper.
+
+    The model's links have the mass of their shapes: 0.893 kg with the centre
+    of mass 39 mm from the mounting face, against the manual's 0.921 kg at
+    60 mm. The fingers keep their mass; the base body gets what is left of the
+    manual's mass, centre of mass and moments of inertia.
+    """
+    root = ET.parse(ROBOTIQ_XML).getroot()
+    compiler = root.find("compiler")
+    compiler.set("meshdir", str(ROBOTIQ_DIR / compiler.get("meshdir", "")))
+    model = mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    base = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base")
+    fingers = [b for b in range(1, model.nbody) if b != base]
+    mass, moment, inertia = _origin_inertia(model, data, fingers)
+
+    base_mass = ROBOTIQ_MASS_KG - mass
+    base_com = (ROBOTIQ_MASS_KG * np.array(ROBOTIQ_COM_M) - moment) / base_mass
+    about_com = (
+        np.diag(ROBOTIQ_INERTIA_KG_M2)
+        - inertia
+        - base_mass * (np.dot(base_com, base_com) * np.eye(3) - np.outer(base_com, base_com))
+    )
+    inertial = next(b for b in root.iter("body") if b.get("name") == "base").find("inertial")
+    for attr in ("quat", "diaginertia"):
+        inertial.attrib.pop(attr, None)
+    inertial.set("mass", f"{base_mass:.9g}")
+    inertial.set("pos", " ".join(f"{v:.9g}" for v in base_com))
+    order = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+    inertial.set("fullinertia", " ".join(f"{about_com[i, j]:.9g}" for i, j in order))
+    return ET.tostring(root, encoding="unicode")
+
+
 def load_robotiq() -> RobotiqParts:
     """Read the gripper's MJCF and prefix its assets and default classes."""
-    root = ET.parse(ROBOTIQ_XML).getroot()
-    mesh_dir = ROBOTIQ_DIR / root.find("compiler").get("meshdir", "")
+    root = ET.fromstring(_robotiq_xml())
+    mesh_dir = Path(root.find("compiler").get("meshdir"))
 
     assets = []
     for elem in root.find("asset"):
@@ -211,32 +274,82 @@ class RobotiqGeometry:
 
 def robotiq_geometry() -> RobotiqGeometry:
     """Compile the gripper alone and read its mass and finger pad position."""
-    model = mujoco.MjModel.from_xml_path(str(ROBOTIQ_XML))
+    model = mujoco.MjModel.from_xml_string(_robotiq_xml())
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
-    base = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base")
-    mass = float(model.body_subtreemass[base])
-    com = data.subtree_com[base].copy()
-    inertia = np.zeros((3, 3))
-    for body in range(1, model.nbody):
-        rot = data.ximat[body].reshape(3, 3)
-        local = rot @ np.diag(model.body_inertia[body]) @ rot.T
-        offset = data.xipos[body] - com
-        inertia += local + model.body_mass[body] * (
-            np.dot(offset, offset) * np.eye(3) - np.outer(offset, offset)
-        )
+    mass, moment, about_origin = _origin_inertia(model, data, range(1, model.nbody))
+    com = moment / mass
+    inertia = about_origin - mass * (np.dot(com, com) * np.eye(3) - np.outer(com, com))
     # Close the fingers to find where the pads meet.
-    act = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, "fingers_actuator")
+    act = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, ROBOTIQ_ACTUATOR)
     data.ctrl[act] = 255
     for _ in range(2000):
         mujoco.mj_step(model, data)
     pads = [
         data.geom_xpos[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)]
-        for name in ("left_pad1", "left_pad2", "right_pad1", "right_pad2")
+        for name in ROBOTIQ_PADS
     ]
     return RobotiqGeometry(
         mass=mass, com=com, inertia=inertia, pad_center_z=float(np.mean(pads, axis=0)[2])
     )
+
+
+@dataclass(frozen=True)
+class RobotiqTravel:
+    """How far apart the finger pads are for a length of the gripper's tendon."""
+
+    # Tendon length (rad), rising, and the distance between the faces of the
+    # two finger pads (m) at each, falling.
+    length: np.ndarray
+    opening: np.ndarray
+
+    def length_at(self, opening_m: float) -> float:
+        """Tendon length at which the pads are `opening_m` apart."""
+        return float(np.interp(-opening_m, -self.opening, self.length))
+
+    def opening_at(self, length: float) -> float:
+        return float(np.interp(length, self.length, self.opening))
+
+    def opening_per_length(self, length: float) -> float:
+        """By how much the opening shrinks per radian of tendon length (m/rad).
+
+        A force `f` between the pads is held by the tendon force `f` times
+        this figure: the work of both is the same.
+        """
+        slope = np.gradient(self.opening, self.length)
+        return float(-np.interp(length, self.length, slope))
+
+
+@functools.lru_cache(maxsize=1)
+def robotiq_travel() -> RobotiqTravel:
+    """Compile the gripper alone, close it slowly and read its opening on the way."""
+    model = mujoco.MjModel.from_xml_string(_robotiq_xml())
+    model.opt.gravity[:] = 0.0
+    data = mujoco.MjData(model)
+    act = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_ACTUATOR, ROBOTIQ_ACTUATOR)
+    tendon = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_TENDON, ROBOTIQ_TENDON)
+    left, right = (
+        mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
+        for name in ("left_pad1", "right_pad1")
+    )
+    thickness = model.geom_size[left][0] + model.geom_size[right][0]
+    # The model's actuator is a spring on the tendon: control times gain is the
+    # force at length 0, and the bias takes `stiffness` off per radian.
+    gain, stiffness = model.actuator_gainprm[act, 0], -model.actuator_biasprm[act, 1]
+    model.actuator_ctrlrange[act] = (0.0, 1e6)
+    lengths, openings = [], []
+    for target in np.arange(0.0, 0.8401, 0.02):
+        data.ctrl[act] = target * stiffness / gain
+        for _ in range(400):
+            mujoco.mj_step(model, data)
+        lengths.append(float(data.ten_length[tendon]))
+        openings.append(
+            float(np.linalg.norm(data.geom_xpos[left] - data.geom_xpos[right]) - thickness)
+        )
+        if openings[-1] < 0.0:
+            # The pads lie on each other.
+            break
+    return RobotiqTravel(length=np.array(lengths), opening=np.array(openings))
 
 
 # ----------------------------------------------------------------------

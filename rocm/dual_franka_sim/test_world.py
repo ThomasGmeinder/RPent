@@ -192,13 +192,17 @@ def test_gripper_driver_closes_and_opens_the_simulated_fingers(world):
         gripper = RobotiqGripper(port=ready["grippers"][side])
         gripper.connect()
         try:
-            assert gripper.position == pytest.approx(0.085, abs=0.003)
+            # The driver reads the opening as 85 mm * (1 - position / 255). A
+            # Robotiq 2F-85 reports position 3 when it is open and 229 when its
+            # fingertips lie on each other (`robotiq_modbus.OPEN_POSITION`).
+            open_m, closed_m = 0.085 * (1 - 3 / 255), 0.085 * (1 - 229 / 255)
+            assert gripper.position == pytest.approx(open_m, abs=0.0004)
             gripper.close()
             simlink.command(directory, "wait_gripper_idle", side=side)
-            assert gripper.position < 0.005
+            assert gripper.position == pytest.approx(closed_m, abs=0.0004)
             gripper.open()
             simlink.command(directory, "wait_gripper_idle", side=side)
-            assert gripper.position == pytest.approx(0.085, abs=0.003)
+            assert gripper.position == pytest.approx(open_m, abs=0.0004)
         finally:
             gripper.disconnect()
 
@@ -518,6 +522,23 @@ def test_objects_weigh_what_their_kind_states(world):
     kg = {"basket": 0.5, "cardboard_box": 0.35, "plate": 0.12, "bowl": 0.10, "cup": 0.06}
     for spec in CONFIG["objects"]:
         assert model.body(spec["name"]).mass[0] == pytest.approx(kg[spec["kind"]]), spec["name"]
+
+
+def test_grippers_of_the_scene_are_the_gripper_of_the_manual(world):
+    """What the world compiled, read back: mass, force controller and screw."""
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    for robot in ("robot0", "robot1"):
+        base = model.body(f"{robot}_2f85_base")
+        # Robotiq's manual, 5.2.3: 921 g. The housing of the wrist camera is
+        # on the same body and has no mass.
+        assert model.body_subtreemass[base.id] == pytest.approx(0.921, abs=1e-6), robot
+        # The pads are those of the NBR fingertip of the manual's Fig. 5-7:
+        # 22 mm wide and 37.5 mm long (drawn: 22 and 38).
+        for finger in ("left", "right"):
+            pads = [model.geom(f"{robot}_2f85_{finger}_pad{i}") for i in (1, 2)]
+            assert 2000 * pads[0].size[1] == pytest.approx(22.0)
+            assert 2000 * (pads[0].size[2] + pads[1].size[2]) == pytest.approx(37.5)
 
 
 def test_right_arm_lifts_the_blue_plate_by_its_rim(world, arms):

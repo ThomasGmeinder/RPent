@@ -37,7 +37,7 @@ a wire basket and a cardboard box.
 | Hardware of the real rig | Driver, unchanged | What answers it here |
 |---|---|---|
 | Arms | RLinf's `FrankyArm` (franky, libfranka's network protocol) | [`franky-sim`](https://pypi.org/project/franky-sim/) servers on `127.0.10.2` (left) and `127.0.10.1` (right), in [`world.py`](dual_franka_sim/world.py) |
-| Grippers | RLinf's `RobotiqGripper` (Modbus RTU on a serial line) | A Modbus slave on a pseudo-terminal, [`robotiq_modbus.py`](dual_franka_sim/robotiq_modbus.py), that moves the fingers in MuJoCo |
+| Grippers | RLinf's `RobotiqGripper` (Modbus RTU on a serial line) | A Modbus slave on a pseudo-terminal, [`robotiq_modbus.py`](dual_franka_sim/robotiq_modbus.py); [`robotiq_fingers.py`](dual_franka_sim/robotiq_fingers.py) moves the fingers in MuJoCo with the force, the speed and the screw of the Robotiq 2F-85 |
 | Cameras | The interface of RPent's `RPentRealSenseCamera` | One process per camera, [`renderer.py`](dual_franka_sim/renderer.py), read through the camera type `sim` of [`sim_drivers.py`](dual_franka_sim/sim_drivers.py) |
 | Operator at the table | RPent's scene-reset request on a terminal | [`sim_operator.py`](dual_franka_sim/sim_operator.py): the world puts the objects back, then the reply `done` is sent |
 
@@ -87,6 +87,52 @@ rocm/dual_franka_sim/cluster.sh stop
 
 Without `--egl-device gpu` the cameras are rendered on the CPU.
 
+### The simulated rig against the real rig
+
+The table lists where the simulated rig was compared with the real one, what
+the source says, and what the simulated rig does. "Manual" is Robotiq's
+[2F-85 & 2F-140 Instruction Manual](https://blog.robotiq.com/hubfs/support-files/2F-85_2F-140_UR_PDF_2026-03-17.pdf)
+of 17 March 2026. "Removed" means that the simulated rig now does what the
+source says and a test fails when it does not. "Estimate" means that no
+source that was read gives the value. "Open" means that a source gives the
+value and the simulated rig differs.
+
+| What | Real rig, and the source | Simulated rig, measured | State |
+|---|---|---|---|
+| Force of the grip | Set by the speed and force bytes. RLinf's driver closes with speed byte 76 and force byte 130: 79 N (manual, Fig. 4-4, read off the chart to 2 N) | Before: a spring on the finger position, 19 N on a bar of 2.5 mm and 464 N on a bar of 60 mm, the force byte ignored. Now 77.4 to 79.4 N on bars of 2.5 to 60 mm, and the chart's force within 3.1 % for five other pairs of bytes (25 to 209 N) | Removed |
+| Fingers under load | "The Gripper is self-locking" (manual, 5.2.1) | Before: a load pushed the fingers open against the spring. Now, with 300 N pulling each pad outwards, the drive gives way by 0.0037 rad (0.4 mm of opening) and the pads move 1.6 mm apart with the links of the fingers | Removed |
+| Object gives way | With a force byte above 0 the fingers close on to the requested position; with force byte 0 they stay (manual, 4.5.1 and 4.5.2) | Before: the spring followed with falling force. Now as the manual says | Removed |
+| Reported position | 3 when open and 229 when the fingertips lie on each other, 85 mm apart (Robotiq's support pages named in `robotiq_modbus.py`; the opening RLinf computes from 3 is 84.0 mm, the 99 % quantile of the gripper openings Pi0.5 was trained on) | Before: 1 and 255, 86.7 mm apart, so a closed gripper told Pi0.5 an opening of 0 mm where the rig's tells 8.7 mm. Now 3 and 229, 85.0 mm apart | Removed |
+| Position between the ends | "Quasi-linear" in the opening (manual, 4.3.4); no curve is given | Linear in the angle of the finger's driving link: 8.5 positions (3.2 mm of opening) from linear in the opening at openings of 40 and 60 mm, 1.6 at 2.5 mm | Estimate |
+| Status the gripper reports | `gSTA` 1 during the activation routine and 3 after it; `gOBJ` 0 in motion, 1 or 2 stopped by an object, 3 at the requested position; `rGTO` 0 stops the fingers (manual, 4.3 and 4.4) | Before: `gSTA` 3 at once and no routine, `rGTO` 0 ignored, a gripper closed on nothing reported an object. Now as the manual says | Removed |
+| Activation routine | The fingers go to both ends once (Robotiq's support page); the speed is not given | Closes and opens at speed byte 128, 2.1 s | Estimate (speed) |
+| Finger speed | 20 to 150 mm/s by the speed byte: 1.45 s for the stroke at RLinf's speed byte 76 (manual, specifications) | 1.50 s to close and 1.51 s to open, with the time the fingers take to settle | Removed (was the same before) |
+| Motor current `gCU` | Reported in units of 10 mA (manual, 4.4.6); no relation to the force is given. RLinf's driver does not read it | Always 0 | Estimate |
+| Mass of the gripper | 921 g, centre of mass 60 mm from the mounting face, moments of inertia 4180, 5080 and 1250 kg mm2 (manual, 5.2.3) | Before: 893 g at 39 mm. Now the manual's values; the manual does not say about which point the moments are taken, here about the mounting face | Removed |
+| Finger pads | NBR fingertip of 22 mm by 38 mm (manual, Fig. 5-7) | 22 mm by 37.5 mm, of the gripper model | Same |
+| Friction and softness of the pads | The manual gives 0.3 for NBR on oiled steel and recommends to measure; nothing for a dish | 0.7 and 0.6, of the gripper model; no torsional friction; a contact gives 0.1 to 0.3 mm | Estimate |
+| Tool point of the arm | The rig's `F_T_EE` is not published | 0.155 m from the flange, turned 90 degrees, fitted to the states Pi0.5 was trained on ([`world.toml`](dual_franka_sim/world.toml), `[gripper]`) | Estimate |
+| Wrist camera on the gripper | A Lumos camera; its mass and its place on the gripper are not published | No mass; the place is read off the demo video | Estimate |
+| Commands to the arms | RLinf's `FrankyArm` over libfranka's network protocol | The same driver and protocol, answered by franky-sim | Same |
+| Motor friction of the arms | Compensated for a commanded torque (libfranka, "External Controller") | franky-sim's arm model has 1.137 N m of dry friction per joint; the world takes it off for a commanded torque | Removed |
+| Collision reflex of the arms | The arm stops above the thresholds RLinf sets: 80 and 11 N m at the joints, 100 N and 25 N m at the tool (libfranka, `setCollisionBehavior`) | franky-sim answers the command and trips no reflex ("Collision behavior is not simulated", `franka_robot_protocol.py`). RLinf's tracker itself pushes with 8 N and 2 N m at most | Open |
+| Load the arm's controller compensates | Set in the arm's own settings; not published for the rig | The mass of the simulated gripper | Estimate |
+| Wrist camera picture | Lumos fisheye, 172.52 degrees, 1280 x 1280 resized to 640 x 480 (RLinf's `LumosCamera`, Lumos's product page) | The same field and size; the lens is assumed equidistant | Removed; estimate (lens) |
+| `base_camera` and `d455_camera` | RealSense cameras, 640 x 480 at 15 frames per second; place and field of view of the rig's cameras are not published | Place and field fitted to the picture the rig's D455 recorded; no lens distortion, no noise | Estimate |
+| Objects, table, light | Not published; seen in the demo video and the photo of the rig | Shapes, sizes, masses, friction, colours and places read off the video and the photo | Estimate |
+| Clock of the arms | 1 kHz, hard real time | 1 kHz; 195 of 60058 steps late in the fifth `vla_right_grasp` sample, with Pi0.5 on the same Radeon | Open |
+
+The rows of the gripper are tests of
+[`test_robotiq_fingers.py`](dual_franka_sim/test_robotiq_fingers.py) and
+[`test_robotiq_modbus.py`](dual_franka_sim/test_robotiq_modbus.py); they read
+the force in the pads' contacts, the distance of the pads and the registers
+back from the compiled gripper model. Each removed difference was put back
+once in a copy of the tree (16 changes), and each time a test failed.
+
+Not compared yet: franky-sim's model of the FR3 (masses, joint limits, the
+arm's own joint controller) against Franka's data, and the RealSense cameras
+against Intel's data sheets.
+
 ### From the simulated rig to the real rig
 
 - The robot configuration: in a copy of [`robot.yaml`](dual_franka_sim/robot.yaml),
@@ -109,14 +155,14 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 
 ### Tests that need no GPU
 
-91 scenarios, 91 pass, 0 fail.
+118 scenarios, 118 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 39 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_fingers.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 66 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for
@@ -171,6 +217,13 @@ hanging 16 degrees from level. Both are tests now
 `test_right_arm_lifts_the_blue_plate_by_its_rim`). The fifth sample ran
 with the stated masses.
 
+All five samples ran with the fingers of the gripper model: a spring that
+pressed the plate's rim of 2.5 mm with 19 N, where the rig's gripper presses
+with 79 N, and that reported a closed gripper as an opening of 0 mm. After
+the fifth sample the fingers got the behaviour of the Robotiq 2F-85 (see "The
+simulated rig against the real rig"). No `vla_right_grasp` sample has run
+with it yet.
+
 ### Not working or not tested
 
 - `"precision": "fp16"` in the `dual_franka` preset of RPent's Pi0.5 server:
@@ -180,10 +233,9 @@ with the stated masses.
 - The skills `vla_handoff` and `vla_left_place`, SAM 3
   against the simulated cameras, and RPent's planner with the full task have
   not been run against the simulated rig.
-- The simulated Robotiq moves to the requested position and does not apply
-  the force register `rFR`. Measured in the gripper model, its pads press a
-  bar of 2.5 mm with 19 N and a bar of 20 mm with 135 N. Robotiq's manual
-  gives 20 to 235 N, set by `rFR`; RLinf's driver closes with `rFR` 130.
+- The rows marked "Open" in "The simulated rig against the real rig": the
+  arms trip no collision reflex, and the arms' clock is late in 0.3 % of its
+  steps while Pi0.5 runs on the same Radeon.
 - The time of one Pi0.5 prediction alone has not been measured. The recipe of
   [pi05-pytorch-fast](https://github.com/ThomasGmeinder/pi05-pytorch-fast)
   (whole-model `torch.compile` for LeRobot's `PI05Policy`) has not been
