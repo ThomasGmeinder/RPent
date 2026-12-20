@@ -245,7 +245,9 @@ def robotiq_geometry() -> RobotiqGeometry:
 
 # Collision geoms of the objects: group 3, as in the arm and gripper models.
 # Visual-only geoms: group 2, no contacts.
-_VISUAL = {"contype": "0", "conaffinity": "0", "group": "2"}
+# What is only seen has no mass: a geom without `mass` gets one from its volume
+# (MuJoCo's default density, 1000 kg/m3), on top of the mass of what collides.
+_VISUAL = {"contype": "0", "conaffinity": "0", "group": "2", "mass": "0"}
 _SOLID = {"group": "3", "condim": "4", "friction": "0.9 0.02 0.001"}
 _SEEN_SOLID = {**_SOLID, "group": "2"}
 

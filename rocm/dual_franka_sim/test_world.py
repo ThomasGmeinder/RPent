@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation, Slerp
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -508,6 +508,73 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         # The wall is thin: at the rim, no more than 3 mm from inside to outside.
         at_rim = radius[z > height - 1e-6]
         assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
+
+
+def test_objects_weigh_what_their_kind_states(world):
+    # The mass of a body is the mass of what collides; what is only seen adds
+    # none. A visual mesh with MuJoCo's default density makes a plate 1.7 kg.
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    kg = {"basket": 0.5, "cardboard_box": 0.35, "plate": 0.12, "bowl": 0.10, "cup": 0.06}
+    for spec in CONFIG["objects"]:
+        assert model.body(spec["name"]).mass[0] == pytest.approx(kg[spec["kind"]]), spec["name"]
+
+
+def test_right_arm_lifts_the_blue_plate_by_its_rim(world, arms):
+    """RLinf's drivers close the Robotiq on the plate's rim and lift the plate.
+
+    The grasp is the one Pi0.5 ended the fourth `vla_right_grasp` sample in:
+    the tool point 23 mm above the table top, over the plate's wall. RLinf's
+    Cartesian impedance tracker pulls with 8 N at most (1000 N/m on an error
+    clipped to 8 mm), so it lifts a plate of 0.12 kg and not one of 1.7 kg.
+    """
+    directory, ready = world
+    arm = arms["right"]
+    grasp_from_plate = np.array([0.0185, -0.0804])
+    grasp_quat = np.array([-0.6692, 0.7045, -0.0705, 0.2255])
+    table = CONFIG["table"]["top_z_m"]
+    simlink.command(directory, "reset_objects")
+    simlink.command(directory, "wait_objects_at_rest")
+
+    def plate():
+        return np.array(simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"])
+
+    def go(xyz, steps):
+        # Targets as RLinf's environment sends them: one per 0.1 s of the arms' clock.
+        start = arm.get_state().tcp_pose.copy()
+        turn = Slerp([0, 1], Rotation.from_quat([start[3:], grasp_quat]))
+        for i in range(1, steps + 1):
+            f = i / steps
+            position = start[:3] + f * (np.asarray(xyz) - start[:3])
+            arm.move_tcp_pose(np.concatenate([position, turn(f).as_quat()]))
+            wait_sim(directory, 0.1)
+
+    at_rest = plate()
+    grasp_xy = at_rest[:2] + grasp_from_plate
+    gripper = RobotiqGripper(port=ready["grippers"]["right"])
+    gripper.connect()
+    try:
+        go((*grasp_xy, table + 0.12), 50)
+        go((*grasp_xy, table + 0.023), 25)
+        assert np.linalg.norm(plate() - at_rest) < 0.002, "the open gripper moved the plate"
+        gripper.close()
+        simlink.command(directory, "wait_gripper_idle", side="right")
+        # The fingers hold the wall: they are not closed on themselves.
+        assert 0.003 < gripper.position < 0.015
+        closed_z = arm.get_state().tcp_pose[2]
+        go((*grasp_xy, closed_z + 0.10), 20)
+        wait_sim(directory, 1.0)
+        assert arm.get_state().tcp_pose[2] - closed_z > 0.09
+        assert plate()[2] - at_rest[2] > 0.08, "the plate did not come up with the gripper"
+        go((*grasp_xy, table + 0.06), 20)
+        gripper.open()
+        simlink.command(directory, "wait_gripper_idle", side="right")
+        go((*grasp_xy, table + 0.12), 15)
+    finally:
+        gripper.disconnect()
+        arm.reset_joint(CONFIG["arms"]["right_reset_q"])
+        simlink.command(directory, "reset_objects")
+        simlink.command(directory, "wait_objects_at_rest")
 
 
 def test_arms_keep_their_1_khz_clock(world):

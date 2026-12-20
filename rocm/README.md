@@ -109,14 +109,14 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 
 ### Tests that need no GPU
 
-89 scenarios, 89 pass, 0 fail.
+91 scenarios, 91 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 37 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 39 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for
@@ -135,7 +135,7 @@ Without `--egl-device gpu` the cameras are rendered on the CPU.
 | RPent's manual call `vla_right_grasp` with Pi0.5, first sample, tool frame at Franka's default | Exit status 0; 20 predictions, 400 actions, all finite; 94.5 s wall clock. The skill did not reach its goal (`ok: False`): the right gripper stopped about 10 cm above the blue plate and did not close. No object moved. In this run the arms reported a tool frame turned 135 degrees about the tool axis against the one Pi0.5 was trained on: 9 of the 12 orientation values of the first state lay outside the range of the training states (`id_0/norm_stats.json` of the checkpoint), and RLinf applies the model's steps in that frame |
 | `vla_right_grasp`, second sample, with the tool frame and the gripper mounting fitted ([`world.toml`](dual_franka_sim/world.toml), `[gripper]`) | Exit status 0; 20 predictions, 400 actions; 77.5 s for the skill. All 20 values of the first state lay inside the range of the training states. The right arm brought the gripper to the rim of the blue plate (tool point 0.048 m above the table top). The skill did not reach its goal (`ok: False`): the lowest gripper action of Pi0.5 for the right arm was -0.277, and RLinf closes the gripper at -0.5 or below, so the gripper stayed open. No object moved. The plates of this run and of the first were flat |
 | `vla_right_grasp`, third sample, with deep plates as in the demo video | Exit status 0; 20 predictions, 400 actions; 77.9 s for the skill. Pi0.5 closed the right gripper once, at step 133 of 400, with the tool point 0.144 m above the table top and no plate between the fingers, and opened it again. At the end the open fingers stood on both sides of the blue plate's rim, the tool point 0.073 m above the table top. The skill did not reach its goal (`ok: False`); no object moved |
-| `vla_right_grasp`, fourth sample, with the fisheye wrist cameras, the plate wall of 2.5 mm and the light of the recorded picture | Exit status 0; 20 predictions, 400 actions; 81.1 s for the skill. Pi0.5 brought the right gripper down to the blue plate (lowest tool point 0.012 m above the table top) and closed it 13 times. After 12 closings it opened the gripper again; in that time the plate moved 38 mm across the table and was once lifted 23 mm and dropped. After the 13th closing the gripper held the plate's rim (gripper position 233 of 255) and raised it until the plate's centre was 10 mm above its resting height; then the 400 steps were used up. The skill did not reach its goal (`ok: False`): RPent's stop rule `right_gripper_closed_then_lifted` asks for 0.15 m of lift after the first closing and counted 0.016 m |
+| `vla_right_grasp`, fourth sample, with the fisheye wrist cameras, the plate wall of 2.5 mm and the light of the recorded picture | Exit status 0; 20 predictions, 400 actions; 81.1 s for the skill. Pi0.5 brought the right gripper down to the blue plate (lowest tool point 0.012 m above the table top) and closed it 13 times. After 12 closings it opened the gripper again; in that time the plate moved 38 mm across the table and was once lifted 23 mm and dropped. After the 13th closing the gripper held the plate's rim (gripper position 233 of 255) and raised it until the plate's centre was 10 mm above its resting height; then the 400 steps were used up. The skill did not reach its goal (`ok: False`): RPent's stop rule `right_gripper_closed_then_lifted` asks for 0.15 m of lift after the first closing and counted 0.016 m. In this run the blue plate weighed 1.706 kg where the scene states 0.12 kg (see below); the arm could not lift it |
 
 The first three `vla_right_grasp` samples ran with pinhole wrist cameras of 90
 degrees, which draw an object 1.13 times as wide and 1.51 times as high as the
@@ -156,6 +156,20 @@ with the rim between the open fingers. In the third sample the lowest height
 Pi0.5 commanded was 72 mm above the table top: the arm went where Pi0.5 sent
 it, and could have gone 62 mm lower.
 
+After the fourth sample, the grasp was repeated on the CPU through RLinf's
+drivers: the right gripper closed on the blue plate's rim at the pose of the
+sample's last closing, and the arm was sent 150 mm up. The tool point stopped
+23 mm up with the plate's far edge on the table. The cause was the plate's
+mass: the mesh that is seen had a mass of its own (MuJoCo's default density),
+so the plate weighed 1.706 kg, a cup 0.515 kg and the bowl 0.734 kg. RLinf's
+Cartesian impedance tracker pulls with 8 N at most (1000 N/m on an error
+clipped to 8 mm), and 1.706 kg weigh 16.7 N. With the stated 0.12 kg the plate
+came up with the gripper, its centre 111 mm for 118 mm of the tool point,
+hanging 16 degrees from level. Both are tests now
+(`test_objects_weigh_what_their_kind_states`,
+`test_right_arm_lifts_the_blue_plate_by_its_rim`). Pi0.5 has not been run
+since.
+
 ### Not working or not tested
 
 - `"precision": "fp16"` in the `dual_franka` preset of RPent's Pi0.5 server:
@@ -165,6 +179,10 @@ it, and could have gone 62 mm lower.
 - A grasp that RPent's stop rule accepts, the skills `vla_handoff` and `vla_left_place`, SAM 3
   against the simulated cameras, and RPent's planner with the full task have
   not been run against the simulated rig.
+- The simulated Robotiq moves to the requested position and does not apply
+  the force register `rFR`. Measured in the gripper model, its pads press a
+  bar of 2.5 mm with 19 N and a bar of 20 mm with 135 N. Robotiq's manual
+  gives 20 to 235 N, set by `rFR`; RLinf's driver closes with `rFR` 130.
 - The time of one Pi0.5 prediction alone has not been measured. The recipe of
   [pi05-pytorch-fast](https://github.com/ThomasGmeinder/pi05-pytorch-fast)
   (whole-model `torch.compile` for LeRobot's `PI05Policy`) has not been
