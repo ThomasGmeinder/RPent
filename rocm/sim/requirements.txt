@@ -1,0 +1,15 @@
+# The simulation environment .venv-dual-franka-sim (Python 3.12, no torch).
+# mujoco is pinned to 3.5.0, the pin of the container image of the workshop
+# Franka-CaP-X-SAM3 (AMD Ryzers, package capx): robosuite 1.5.1 does not start
+# with the newest MuJoCo. A separate environment, because RPent's own closure
+# holds another mujoco.
+#
+#   uv pip compile rocm/sim/requirements.txt --python-version 3.12 -o rocm/sim/resolved.txt
+#   uv venv .venv-dual-franka-sim --python 3.12
+#   uv pip install --python .venv-dual-franka-sim/bin/python --no-deps \
+#       -r rocm/sim/resolved.txt --link-mode hardlink
+robosuite==1.5.1
+mujoco==3.5.0
+imageio[ffmpeg]
+numpy<2
+pytest
