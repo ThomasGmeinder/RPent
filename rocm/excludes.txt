@@ -1,0 +1,5 @@
+# Packages for `uv pip compile --excludes`: NVIDIA monitoring packages that no
+# override can replace. nvitop is a dependency of RLinf, nvidia-ml-py of swanlab
+# and of nvitop.
+nvitop
+nvidia-ml-py
