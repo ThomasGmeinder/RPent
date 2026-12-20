@@ -1,0 +1,8 @@
+# LeRobot at c8ce413d requires torch>=2.7,<2.11.0 and torchvision>=0.22.0,<0.26.0.
+# The ROCm 10.2.0 wheels of https://stable.repo.amd.com/rocm/whl-next/ start at
+# torch 2.13.0; these are the two lines of rocm/overrides.txt. The extra
+# device-gfx1151 brings the device kernels of this GPU (amd-torch-device-gfx1151,
+# amd-torch-device-gfx115x, rocm-sdk-device-gfx1151); without them the first
+# tensor operation on the GPU fails with "CUDA error: invalid kernel file".
+torch[device-gfx1151]==2.14.0+rocm10.2.0
+torchvision==0.29.0+rocm10.2.0

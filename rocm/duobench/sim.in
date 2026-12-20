@@ -1,0 +1,8 @@
+# Simulation side of the DuoBench demo (two Franka Research 3 arms, MuJoCo).
+# No torch: the policy runs in its own environment (policy.in), because
+# rcs-core requires gymnasium~=0.29.1 and LeRobot requires gymnasium>=1.1.1.
+duobench==0.1.3
+# The authors' evaluation loop for DuoBench with a two-arm LeRobot policy.
+# The release vlagents 0.3.0 cannot run it: its envs/duobench.py imports
+# rcs_duobench (the package is duobench) and its LeRobot agent accepts one arm.
+vlagents @ git+https://github.com/RobotControlStack/vlagents@d5437fea8a1ebb89dfa4fe9b6ed21498899e1521

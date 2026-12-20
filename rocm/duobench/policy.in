@@ -1,0 +1,4 @@
+# Policy side of the DuoBench demo: Pi0.5 through LeRobot at the commit the
+# weights RobotControlStack/duobench-pi05-sim were trained with (model card).
+lerobot[pi] @ git+https://github.com/huggingface/lerobot@c8ce413d738da15a2eed2d0832315779ea28cbf9
+vlagents @ git+https://github.com/RobotControlStack/vlagents@d5437fea8a1ebb89dfa4fe9b6ed21498899e1521
