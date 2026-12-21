@@ -63,14 +63,18 @@ targets Pi0.5 sends ([L31](TESTING_LEDGER.md#l31)).
    direction of the rig's calibration file, 6 of 7 with the camera on the
    work area ([L21](TESTING_LEDGER.md#l21), [L30](TESTING_LEDGER.md#l30)).
    The wrist picture showed 75 of the lens's 100 degrees
-   ([L24](TESTING_LEDGER.md#l24)). The states Pi0.5 received were inside
+   ([L24](TESTING_LEDGER.md#l24)), and the wrist cameras stood beside the
+   gripper's flat face, tilted 21.5 degrees, where the rig's lie beside a
+   finger and look along the tool's axis ([L34](TESTING_LEDGER.md#l34)). The states Pi0.5 received were inside
    its training range all along ([L18](TESTING_LEDGER.md#l18)).
 8. **Fix physics by parameters, not by control logic.** A drive written for
    the simulated fingers was replaced by parameters of the gripper model
    after Robotiq's manual ([L12](TESTING_LEDGER.md#l12)).
 9. **Read every quantity back from the compiled model.** The plate weighed
    1.706 kg where the scene states 0.12 kg, and the arm could not lift it
-   ([L10](TESTING_LEDGER.md#l10)).
+   ([L10](TESTING_LEDGER.md#l10)). The audit placed the wrist camera
+   "parallel to the fingers' opening"; the compiled scene had it at right
+   angles to it ([L34](TESTING_LEDGER.md#l34)).
 10. **Search the rig's own files before estimating.** The calibration of the
     `base` camera lay in RPent's tests while its pose was being read off
     photos ([L13](TESTING_LEDGER.md#l13), [L21](TESTING_LEDGER.md#l21)). A
@@ -114,7 +118,12 @@ targets Pi0.5 sends ([L31](TESTING_LEDGER.md#l31)).
   Pi0.5 receives are inside its training range; the single targets, the
   time of a prediction on the Radeon and the spread of Pi0.5's answers to
   one unchanged input are not stored by any run yet
-  ([L31](TESTING_LEDGER.md#l31), [L32](TESTING_LEDGER.md#l32)).
+  ([L31](TESTING_LEDGER.md#l31), [L32](TESTING_LEDGER.md#l32)). Every
+  sample so far got its wrist pictures from a camera place the rig does
+  not have; no sample has run with the moved cameras
+  ([L34](TESTING_LEDGER.md#l34)).
+- Which side of the wrist picture is the rig's gripper at? No picture taken
+  by a wrist camera of the rig is published ([L34](TESTING_LEDGER.md#l34)).
 - Where does the rig's `base_camera` look? Its calibration file and a photo
   give 25 to 34 degrees below the horizontal; Pi0.5 goes to the plate only
   with 59 ([L29](TESTING_LEDGER.md#l29), [L30](TESTING_LEDGER.md#l30)).

@@ -4,14 +4,14 @@ History of what was tested in this folder on an AMD Ryzen™ AI Max+ PRO 395
 (Radeon 8060S, `gfx1151`), in the order it happened. One row per test, run or
 finding, with the fix and the test that guards it. The lessons are in
 [`RESEARCH.md`](RESEARCH.md); every measurement and its source are in
-[`README.md`](README.md). State: commit `60227f6`, 21 December 2026.
+[`README.md`](README.md). State: commit `818eca3`, 21 December 2026.
 
 ## Totals
 
 | What | Scenarios | Pass | Fail |
 |---|---|---|---|
-| Tests without a GPU (five suites, commands in [`README.md`](README.md), "Tested") | 117 | 117 | 0 |
-| of these `dual_franka_sim/`, last run at `60227f6` | 65 | 65 | 0 |
+| Tests without a GPU (five suites, commands in [`README.md`](README.md), "Tested") | 119 | 119 | 0 |
+| of these `dual_franka_sim/`, last run at `818eca3` | 67 | 67 | 0 |
 | `vla_right_grasp` with Pi0.5 on the Radeon, `ok: True` by RPent's stop rule | 13 | 3 | 10 |
 | `vla_handoff` (the rule ended it with an empty gripper) | 1 | 1 | 0 |
 | `vla_left_place` | 1 | 0 | 1 |
@@ -59,13 +59,18 @@ most and takes about 80 s.
 | <a id="l31"></a>L31 | 21 Dec | The right arm's wandering in run B of [L30](#l30), from the stored states and results, on the CPU | The flange travelled 2.23 m for a plate 0.68 m away. The range of Pi0.5's targets and the range each tool point covered agree within 14 mm on 6 of 6 axes (17 mm in A): the arms follow, the wandering is in the targets. RLinf's `eval` mode is a Euler sampler of 5 steps from random noise; `noise_level` and `flow_sde` of RPent's preset are not used in it (`openpi/tasks/eval.py`, `openpi/env_io.py`). The 20 values of the state after `reset` lie within 2 standard deviations of the training mean, 20 of 20. Pi0.5 gets the middle 480 x 480 of each frame at 224 x 224 | None; cause of the targets not measured | |
 | <a id="l32"></a>L32 | 21 Dec | A pass-through between RPent's manual call and RPent's two servers that stores every prediction, action and robot state with its time (`~/rpent-sim-runs/log-1/`), run on the CPU with a stand-in for the model | 2 predictions, 40 actions and 44 robot states stored; the stand-in's targets and the tool point reported after each action agree to 0.0 mm. One action took 0.188 s at the median (0.157 s for `env.chunk_step`; 0.187 s in the README's row "Rate of RPent's skill loop"); 20 actions therefore take 3.8 s of the 4.0 s per prediction of the Pi0.5 samples, which leaves about 0.3 s for a prediction. This is derived; the time of a prediction on the Radeon is not measured | Not run on the Radeon | |
 | <a id="l33"></a>L33 | 21 Dec | The 20 state values Pi0.5 receives, on the stored runs of [L30](#l30) and [L32](#l32), on the CPU | Accurate: for the joint angles an arm reports, its reported tool pose is the flange pose of Franka's published Denavit-Hartenberg parameters of the FR3, turned 90.00 degrees about the flange axis (20 poses of 5 runs, 0.00 mm, 0.000 degrees); the 20 values sent to Pi0.5 equal the values rebuilt from MuJoCo's positions (2 requests at the reset pose: 0.00 mm, 0.00000; end states of runs A and B against the recorded row of the same moment: 0.22 mm and 0.49 mm). Against the training states' statistics, run B (782 rows): 19 of 20 values have at most 2 % of the rows outside the 1 % and 99 % quantiles; the right opening lies below in 2.3 % (empty gripper closed, 8.7 mm against 10.3 mm). Not aligned: with the open right gripper standing on the table top, 6 degrees from straight down, the arm reports z = 0.362 m; 1 % of the training states lie below 0.336 m. The right tool's lean over run B is 18.5 degrees (root mean square), over the training states 34.2 | None. The rig's tool frame (`F_T_EE`) and the table's height to better than 0.03 m are not published; 0.026 m of tool length or of table height would close the 26 mm | |
+| <a id="l34"></a>L34 | 21 Dec | The place of the wrist cameras on the gripper, against five pictures of the rig's mounts (RLinf's photos `dual-franka-deploy.jpg` and `dual-franka-deploy-rlinf.jpg`, `real-world-demo03.mp4` at 3 s, 18.7 s and 20 s), Lumos's product picture, and the meshes of the flange and of Robotiq's coupling, on the CPU | In the compiled scene the camera stood 0.075 m beside the gripper's flat face, at right angles to the fingers' opening (fingers at x = ±0.05 m of the gripper's base, camera at y = -0.075 m), tilted 21.5 degrees to the tool's axis, the gripper at the bottom of its picture. On the rig the module lies flat under a plate beside one finger (module and finger pads 19 and 15 degrees apart in the two photos, on the side of the hand-guiding grip's middle), looks along the tool's axis, and has its long side, the picture's width, pointing at the gripper. The README had called the old place "parallel to the fingers' opening"; it was never read back from the compiled model. The pin hole of Robotiq's coupling lay opposite the flange's. Suite: 67 scenarios, 67 pass, 0 fail; 10 differences put back on a copy of the tree, 10 caught. No Pi0.5 sample has run with it | Cameras 0.09 m from the axis beside a finger, 17 degrees from the fingers' line towards the hand-guiding grip's middle, along the tool's axis, gripper at the picture's left; module and plate drawn; `yaw_deg = -90`; `699bb69`, `818eca3` | `test_wrist_cameras_sit_beside_a_finger_and_look_along_the_tool_axis`, `test_gripper_is_turned_so_that_the_dowel_pin_fits`, `test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye` |
 
 ## Open
 
 - Why Pi0.5's targets wander ([L31](#l31)): the targets of the single
   actions, the time of a prediction on the Radeon and how far Pi0.5's
   answers to one unchanged input lie apart are not stored by any run. The
-  logged run of [L32](#l32) stores them.
+  logged run of [L32](#l32) stores them. Every sample so far got its two
+  wrist pictures from a camera place the rig does not have ([L34](#l34));
+  no sample has run with the moved cameras.
+- Which side of the wrist picture the gripper is at ([L34](#l34)): no
+  picture taken by a wrist camera of the rig is published.
 - The direction of `base_camera`: the rig's file and a photo give 25 to 34
   degrees below the horizontal, Pi0.5 goes to the plate only with 59
   ([L29](#l29), [L30](#l30)). No picture of that camera is published.
