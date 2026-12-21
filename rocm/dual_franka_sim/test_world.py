@@ -538,10 +538,27 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         assert height == pytest.approx(0.031, abs=0.004), spec["name"]
         assert 2 * rim == pytest.approx(0.200, abs=0.004), spec["name"]
         assert foot / rim == pytest.approx(0.62, abs=0.03), spec["name"]
-        # Halfway up, the wall has covered more than three quarters of the way
-        # from the foot out to the rim.
-        halfway = radius[np.abs(z - height / 2) < 0.006].max()
-        assert halfway > foot + 0.75 * (rim - foot), spec["name"]
+        # The wall's outer surface: the mesh's points that have no other point
+        # further out at their height or below it.
+        points = np.unique(np.column_stack([radius, z]).round(5), axis=0)
+        outer = np.array(
+            [
+                p
+                for p in points
+                if not np.any(
+                    (points[:, 0] >= p[0]) & (points[:, 1] <= p[1]) & np.any(points != p, axis=1)
+                )
+            ]
+        )
+        outer = outer[np.argsort(outer[:, 1])]
+        # The silhouette of the blue plate's right end in the same frame, at
+        # 1.3 mm per pixel and read to 2 px: upright for 5 px below the rim,
+        # then inwards, 6 px at 10 px below the rim and 11 px at 14 px below
+        # it. A wall that is a quarter of an ellipse is 4 mm and 6 mm outside
+        # the last two.
+        for below, inside in ((0.0065, 0.00065), (0.0130, 0.0078), (0.0182, 0.0143)):
+            at = np.interp(outer[-1, 1] - below, outer[:, 1], outer[:, 0])
+            assert rim - at == pytest.approx(inside, abs=0.0026), (spec["name"], below)
         # The wall is thin: at the rim, no more than 3 mm from inside to outside.
         at_rim = radius[z > height - 1e-6]
         assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
@@ -698,6 +715,73 @@ def test_right_gripper_on_the_table_reports_the_lowest_height_pi05_was_trained_o
         go(table + 0.12, 30)
     finally:
         arm.reset_joint(CONFIG["arms"]["right_reset_q"])
+
+
+def test_right_gripper_holds_the_lifted_plate_level_as_in_the_video(world, arms):
+    """With its pads along the plate's wall, the gripper lifts the plate level.
+
+    In the video of the demo (frame at 1.6 s) the right gripper holds the
+    lifted plate level: the rim's ends are 12 px apart in height over 157 px,
+    against 4 px over 154 px on the table, 3 degrees, read to 3 degrees. The
+    wall of the plate leans 50 degrees below its upright rim; between pads
+    that stand upright the rim turns, and the plate hangs 38 degrees.
+    """
+    directory, ready = world
+    arm = arms["right"]
+    table = CONFIG["table"]["top_z_m"]
+    simlink.command(directory, "reset_objects")
+    simlink.command(directory, "wait_objects_at_rest")
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+
+    def plate():
+        _, qpos = renderer.read_state(np.memmap(directory / "state.bin", dtype=np.uint8, mode="r"))
+        data.qpos[:] = qpos
+        mujoco.mj_forward(model, data)
+        body = data.body("blue_plate")
+        return body.xpos.copy(), body.xmat.reshape(3, 3).copy()
+
+    at_rest, _ = plate()
+    # Towards the right arm's base, where the arm reaches the rim.
+    radial = -at_rest[:2] / np.linalg.norm(at_rest[:2])
+    radial = np.array([*radial, 0.0])
+    lean = math.radians(50)
+    tool_z = -(math.sin(lean) * radial + math.cos(lean) * np.array([0.0, 0.0, 1.0]))
+    tool_x = math.cos(lean) * radial - math.sin(lean) * np.array([0.0, 0.0, 1.0])
+    quat = Rotation.from_matrix(np.column_stack([tool_x, np.cross(tool_z, tool_x), tool_z])).as_quat()
+    xy = at_rest[:2] + 0.0885 * radial[:2]
+
+    def go(z, steps):
+        start = arm.get_state().tcp_pose.copy()
+        turn = Slerp([0, 1], Rotation.from_quat([start[3:], quat]))
+        for i in range(1, steps + 1):
+            f = i / steps
+            position = start[:3] + f * (np.array([*xy, z]) - start[:3])
+            arm.move_tcp_pose(np.concatenate([position, turn(f).as_quat()]))
+            wait_sim(directory, 0.1)
+
+    gripper = RobotiqGripper(port=ready["grippers"]["right"])
+    gripper.connect()
+    try:
+        go(table + 0.12, 50)
+        go(table + 0.016, 25)
+        gripper.close()
+        simlink.command(directory, "wait_gripper_idle", side="right")
+        closed_z = arm.get_state().tcp_pose[2]
+        go(closed_z + 0.10, 20)
+        wait_sim(directory, 2.0)
+        position, rotation = plate()
+        assert position[2] - at_rest[2] > 0.08, "the plate did not come up with the gripper"
+        assert math.degrees(math.acos(rotation[2, 2])) < 6.0
+        go(table + 0.05, 20)
+        gripper.open()
+        simlink.command(directory, "wait_gripper_idle", side="right")
+        go(table + 0.12, 15)
+    finally:
+        gripper.disconnect()
+        arm.reset_joint(CONFIG["arms"]["right_reset_q"])
+        simlink.command(directory, "reset_objects")
+        simlink.command(directory, "wait_objects_at_rest")
 
 
 def test_arms_keep_their_1_khz_clock(world):

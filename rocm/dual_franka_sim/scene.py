@@ -440,15 +440,15 @@ def _dish(
     rim_r: float,
     height: float,
     mass: float,
-    curved: bool = False,
+    outline: tuple[tuple[float, float], ...] = (),
     wall: float = 0.004,
 ) -> None:
     """A plate, a bowl or a cup: a flat bottom and a wall of revolution, `wall` thick.
 
-    The wall is straight from the foot to the rim, or `curved`: a quarter of
-    an ellipse that leaves the foot level and reaches the rim upright, as the
-    wall of a deep plate does. What collides is a disc and rings of boxes;
-    what is seen is a smooth mesh of the same shape.
+    The wall is straight from the foot to the rim, or follows `outline`: points
+    of its outer surface between the foot and the rim, as (distance inside the
+    rim, height below the rim), from the rim down. What collides is a disc and
+    rings of boxes; what is seen is a smooth mesh of the same shape.
     """
     rgba = _rgba(spec["color"])
     bottom = 0.004
@@ -462,16 +462,24 @@ def _dish(
         **_SOLID,
     )
     # The middle of the wall as (radius, z), and the direction out of the dish.
-    if curved:
-        angles = [math.pi / 2 * i / 6 for i in range(7)]
-        centre = [
-            (
-                foot_r + (rim_r - foot_r) * math.sin(a),
-                bottom / 2 + (height - bottom / 2) * (1 - math.cos(a)),
-            )
-            for a in angles
+    if outline:
+        outer = [(foot_r, 0.0)]
+        outer += [(rim_r - inside, height - below) for inside, below in reversed(outline)]
+        outer.append((rim_r, height))
+        # Out of the dish, square to each piece of the wall; at a point between
+        # two pieces, between their two directions.
+        square = [
+            ((z1 - z0) / math.hypot(r1 - r0, z1 - z0), -(r1 - r0) / math.hypot(r1 - r0, z1 - z0))
+            for (r0, z0), (r1, z1) in zip(outer, outer[1:])
         ]
-        outward = [(math.sin(a), -math.cos(a)) for a in angles]
+        outward = []
+        for i in range(len(outer)):
+            nr, nz = map(sum, zip(*square[max(i - 1, 0) : i + 1]))
+            outward.append((nr / math.hypot(nr, nz), nz / math.hypot(nr, nz)))
+        # The rim ends flat, at one height inside and outside.
+        outward[-1] = (1.0, 0.0)
+        centre = [(r - half * nr, z - half * nz) for (r, z), (nr, nz) in zip(outer, outward)]
+        centre[0] = (foot_r, bottom / 2)
     else:
         centre = [(foot_r, bottom / 2), (rim_r, height)]
         outward = [(1.0, 0.0), (1.0, 0.0)]
@@ -593,6 +601,9 @@ _OBJECT_KINDS = {
     # 15 degrees from the side: the rim is 154 px across, the foot 95 px, and
     # the plate is 24 px high, 0.15 of its rim. With a rim of 200 mm (the pink
     # cup beside it is 54 px across) that is 31 mm, read to 4 mm.
+    # `outline` is the plate's silhouette at its right end in the same frame,
+    # at 1.3 mm per pixel, read to 2 px: upright for 5 px below the rim, then
+    # inwards, 6 px at 10 px below the rim and 11 px at 14 px below it.
     "plate": lambda body, asset, spec: _dish(
         body,
         asset,
@@ -601,7 +612,7 @@ _OBJECT_KINDS = {
         rim_r=0.100,
         height=0.031,
         mass=0.12,
-        curved=True,
+        outline=((0.00065, 0.0065), (0.0078, 0.0130), (0.0143, 0.0182)),
         wall=0.0025,
     ),
     "bowl": lambda body, asset, spec: _dish(
