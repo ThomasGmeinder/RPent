@@ -524,9 +524,10 @@ def test_scene_has_the_look_of_the_rig(world):
         assert [g.get("type") for g in drawn] == ["mesh"], name
 
 
-def test_plates_are_deep_plates_with_an_upright_rim(world):
-    # The plates of the demo video are deep plates. A flat plate, whose wall
-    # runs straight from the foot to the rim, fails both checks.
+def test_plates_have_the_round_wall_of_the_plates_in_the_video(world):
+    # The plates of the demo video are deep plates with a round wall. A flat
+    # plate, whose wall runs straight from the foot to the rim, fails, and so
+    # does the wall the plates had before (see below).
     directory, _ = world
     root = ET.parse(directory / "scene.xml").getroot()
     for spec in (s for s in CONFIG["objects"] if s["kind"] == "plate"):
@@ -535,11 +536,13 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         radius, z = np.hypot(vertices[:, 0], vertices[:, 1]), vertices[:, 2]
         height, rim = z.max(), radius.max()
         foot = radius[z < 1e-6].max()
-        # 0.15 of the rim across, as measured on the blue plate in the video's
-        # frame at 0.9 s: 31 mm for a rim of 200 mm, read to 4 mm.
-        assert height == pytest.approx(0.031, abs=0.004), spec["name"]
+        # 0.33 of the rim's radius high, as the blue plate on the table at
+        # 0.9 s and the green plate in the basket at 5.5 s (0.30 for the blue
+        # plate in the gripper at 5.5 s): 33 mm for a rim of 200 mm. The ring
+        # of the foot is 100 px of the rim's 166.6 px at 5.5 s.
+        assert height == pytest.approx(0.033, abs=0.003), spec["name"]
         assert 2 * rim == pytest.approx(0.200, abs=0.004), spec["name"]
-        assert foot / rim == pytest.approx(0.62, abs=0.03), spec["name"]
+        assert foot / rim == pytest.approx(0.60, abs=0.03), spec["name"]
         # The wall's outer surface: the mesh's points that have no other point
         # further out at their height or below it.
         points = np.unique(np.column_stack([radius, z]).round(5), axis=0)
@@ -553,14 +556,23 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
             ]
         )
         outer = outer[np.argsort(outer[:, 1])]
-        # The silhouette of the blue plate's right end in the same frame, at
-        # 1.3 mm per pixel and read to 2 px: upright for 5 px below the rim,
-        # then inwards, 6 px at 10 px below the rim and 11 px at 14 px below
-        # it. A wall that is a quarter of an ellipse is 4 mm and 6 mm outside
-        # the last two.
-        for below, inside in ((0.0065, 0.00065), (0.0130, 0.0078), (0.0182, 0.0143)):
+        # The wall whose outline lies on the plate's in three views of the
+        # demo video (the blue plate on the table at 0.9 s, the blue plate in
+        # a gripper and the green plate in the basket at 5.5 s), drawn
+        # through the ellipse of the rim in each and read to 1.5 px, 2 mm.
+        # The wall the plates had before, read at one end of the plate in one
+        # frame, is 14.3 mm, 22.6 mm and 29.7 mm inside the rim at the last
+        # three depths.
+        for below, inside in (
+            (0.0070, 0.0020),
+            (0.0115, 0.0040),
+            (0.0130, 0.0053),
+            (0.0182, 0.0100),
+            (0.0227, 0.0155),
+            (0.0265, 0.0215),
+        ):
             at = np.interp(outer[-1, 1] - below, outer[:, 1], outer[:, 0])
-            assert rim - at == pytest.approx(inside, abs=0.0026), (spec["name"], below)
+            assert rim - at == pytest.approx(inside, abs=0.0020), (spec["name"], below)
         # The wall is thin: at the rim, no more than 3 mm from inside to outside.
         at_rim = radius[z > height - 1e-6]
         assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
@@ -877,15 +889,18 @@ def test_right_arm_rises_as_fast_as_the_rig_in_the_video(world, arms):
 def test_pads_along_the_plates_wall_lift_the_plate_level(world, arms):
     """With its pads along the plate's wall, the gripper lifts the plate level.
 
-    The wall of the plate leans 50 degrees below its upright rim (silhouette
-    of the plate in the demo video's frame at 0.9 s). Between pads that stand
-    upright the plate turns until the wall lies along the pads: it hangs 34
-    degrees with the tool axis 5 degrees from straight down. On the rig the
+    The wall of the plate leans 37 degrees from upright between 7 mm and
+    20 mm below its rim (the wall of the plates in three views of the demo
+    video). Between pads that stand upright the plate turns until the wall
+    lies along the pads: it hangs 27 degrees with the tool axis 5 degrees
+    from straight down and 30 degrees with it straight down. On the rig the
     right gripper holds the lifted plate 28 degrees from level (the rig's D455
     picture in the demo video at 7.0 s, rim 139.6 px by 98.0 px: 26.6 to 29.3
     degrees over 2 px of reading and the spread of the fitted camera); how
-    far its tool leans there is not shown. With
-    the wall a quarter of an ellipse the plate hangs 11 degrees at this pose.
+    far its tool leans there is not shown. With the wall the plates had
+    before, which leans 50 degrees, the plate hangs 9 and 4 degrees with the
+    tool axis 35 and 40 degrees from straight down, and 34 degrees with it 5
+    degrees from straight down.
     """
     directory, ready = world
     arm = arms["right"]
@@ -906,7 +921,7 @@ def test_pads_along_the_plates_wall_lift_the_plate_level(world, arms):
     # Towards the right arm's base, where the arm reaches the rim.
     radial = -at_rest[:2] / np.linalg.norm(at_rest[:2])
     radial = np.array([*radial, 0.0])
-    lean = math.radians(50)
+    lean = math.radians(37)
     tool_z = -(math.sin(lean) * radial + math.cos(lean) * np.array([0.0, 0.0, 1.0]))
     tool_x = math.cos(lean) * radial - math.sin(lean) * np.array([0.0, 0.0, 1.0])
     quat = Rotation.from_matrix(np.column_stack([tool_x, np.cross(tool_z, tool_x), tool_z])).as_quat()
@@ -933,7 +948,7 @@ def test_pads_along_the_plates_wall_lift_the_plate_level(world, arms):
         wait_sim(directory, 2.0)
         position, rotation = plate()
         assert position[2] - at_rest[2] > 0.08, "the plate did not come up with the gripper"
-        assert math.degrees(math.acos(rotation[2, 2])) < 6.0
+        assert math.degrees(math.acos(rotation[2, 2])) < 4.0
         go(table + 0.05, 20)
         gripper.open()
         simlink.command(directory, "wait_gripper_idle", side="right")

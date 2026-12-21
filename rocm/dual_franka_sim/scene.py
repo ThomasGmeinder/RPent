@@ -605,24 +605,27 @@ def _cardboard_box(body: ET.Element, asset: ET.Element, spec: dict) -> None:
 
 
 _OBJECT_KINDS = {
-    # The plates of the demo video are deep plates: a wide foot and a thin wall
-    # that stands upright at the rim. The sizes are measured in the video's
-    # frame at 0.9 s, in which the blue plate lies on the table and is seen
-    # 15 degrees from the side: the rim is 154 px across, the foot 95 px, and
-    # the plate is 24 px high, 0.15 of its rim. With a rim of 200 mm (the pink
-    # cup beside it is 54 px across) that is 31 mm, read to 4 mm.
-    # `outline` is the plate's silhouette at its right end in the same frame,
-    # at 1.3 mm per pixel, read to 2 px: upright for 5 px below the rim, then
-    # inwards, 6 px at 10 px below the rim and 11 px at 14 px below it.
+    # The plates of the demo video are deep plates: a thin wall that is round
+    # from the rim to a wide foot. `outline` is the wall whose outline, drawn
+    # over three views of the video (real-world-demo01.mp4) through the
+    # ellipse of the rim in each, lies on the plate's: the blue plate on the
+    # table at 0.9 s (rim 154.6 px across, seen 14.6 degrees from above), the
+    # blue plate held by a gripper at 5.5 s (166.6 px, 11 degrees from
+    # below) and the green plate in the basket at 5.5 s (179 px, 4.9 degrees
+    # from above), read to 1.5 px, 2 mm. The rim of 200 mm is the scale (the
+    # pink cup beside the plate is 54 px across at 0.9 s). The plate is 0.33
+    # of its rim's radius high in the first and the third view and 0.30 in
+    # the second; the ring of its foot, seen from below at 5.5 s, is 100 px
+    # across, 0.60 of the rim.
     "plate": lambda body, asset, spec: _dish(
         body,
         asset,
         spec,
-        foot_r=0.062,
+        foot_r=0.061,
         rim_r=0.100,
-        height=0.031,
+        height=0.033,
         mass=0.12,
-        outline=((0.00065, 0.0065), (0.0078, 0.0130), (0.0143, 0.0182)),
+        outline=((0.0020, 0.0070), (0.0040, 0.0115), (0.0120, 0.0205), (0.0215, 0.0265)),
         wall=0.0025,
     ),
     "bowl": lambda body, asset, spec: _dish(
