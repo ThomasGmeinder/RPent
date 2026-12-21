@@ -4,14 +4,14 @@ History of what was tested in this folder on an AMD Ryzen™ AI Max+ PRO 395
 (Radeon 8060S, `gfx1151`), in the order it happened. One row per test, run or
 finding, with the fix and the test that guards it. The lessons are in
 [`RESEARCH.md`](RESEARCH.md); every measurement and its source are in
-[`README.md`](README.md). State: commit `02cbc33`, 21 December 2026.
+[`README.md`](README.md). State: commit `60227f6`, 21 December 2026.
 
 ## Totals
 
 | What | Scenarios | Pass | Fail |
 |---|---|---|---|
-| Tests without a GPU (five suites, commands in [`README.md`](README.md), "Tested") | 116 | 116 | 0 |
-| of these `dual_franka_sim/`, last run at `02cbc33` | 64 | 64 | 0 |
+| Tests without a GPU (five suites, commands in [`README.md`](README.md), "Tested") | 117 | 117 | 0 |
+| of these `dual_franka_sim/`, last run at `60227f6` | 65 | 65 | 0 |
 | `vla_right_grasp` with Pi0.5 on the Radeon, `ok: True` by RPent's stop rule | 13 | 3 | 10 |
 | `vla_handoff` (the rule ended it with an empty gripper) | 1 | 1 | 0 |
 | `vla_left_place` | 1 | 0 | 1 |
@@ -47,14 +47,20 @@ most and takes about 80 s.
 | <a id="l19"></a>L19 | 21 Dec | Speed of the arms; sample 12 | The arm followed at 0.125 m/s at most; the video shows 0.20 m/s. With the compliance of RLinf's rig configurations: 0.241 m/s. Sample 12 `ok: False`, 3 lifts of 36 to 63 mm | `72d4abd` | `test_compliance_is_the_one_of_rlinfs_dual_franka_rig_configurations`, `test_right_arm_rises_as_fast_as_the_rig_in_the_video` |
 | <a id="l20"></a>L20 | 21 Dec | Plates and bowls measured in three views of the video; sample 13 | The wall was 13 degrees too shallow. Sample 13 `ok: False`: 6 closings on the rim, lifts of 47 and 54 mm; the tool point travelled 1.43 m to a plate 0.57 m away | `97b9a58`, `4c4ec8f` | `test_bowls_have_the_size_and_the_round_wall_of_the_bowl_in_the_video` |
 | <a id="l21"></a>L21 | 21 Dec | Sample 13 beside the demo video; `base` camera | The rig's calibration file of `base_camera` lies in RPent's tests. The simulated camera stood 0.13 m from it and looked 34 degrees off its line of sight | Pose of the calibration file, `bb88c45` | `test_base_camera_has_the_pose_of_the_rigs_calibration` |
-| <a id="l22"></a>L22 | 21 Dec | Table height, three measurements | 0.199 m, 0.19 to 0.23 m and 0.18 m above the arms' bases; the simulated table stands at 0.32 m, and the tool point of 0.155 m was fitted together with it | Open | |
+| <a id="l22"></a>L22 | 21 Dec | Table height, three measurements | 0.199 m, 0.19 to 0.23 m and 0.18 m above the arms' bases; the simulated table stood at 0.32 m, and the tool point of 0.155 m was fitted together with it | See [L26](#l26) | |
 | <a id="l23"></a>L23 | 21 Dec | Timing of the control | RLinf's environment step: 104.9 ms median, 106.0 ms at most (200 steps, CPU). Sample 13: 751 of 124954 steps of the arms' 1 kHz clock late, pictures 20 to 80 ms old. Under Pi0.5 the arm moves at most 0.105 m/s | None needed; the arm's speed is open | `test_arms_keep_their_1_khz_clock` |
 | <a id="l24"></a>L24 | 21 Dec | Wrist picture against Lumos's page and Lumos's own recording | The picture ended 75 degrees from the lens's axis where the lens reaches 100, and the renderer cut the gripper's body open. Samples 4 to 13 ran with it | Whole field from five pictures, near plane 5 mm, `02cbc33`; still 15.0 frames per second per camera on the Radeon | `test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye` |
+| <a id="l25"></a>L25 | 21 Dec | The rig's D455 calibration file in RPent's tests against the picture the rig's D455 recorded in the demo | The file is not the pose of that picture: from its place no direction shows the arms' own points, the table's edges and the basket's rim closer than 25 px; with the place free the fit is 4.7 px, 0.49 m from the file. The simulated `d455` had a fitted field of 54 degrees; a D455 at 640 x 480 has 63.7 | Camera with the D455's field at the pose of the fit, `60227f6` | `test_d455_shows_the_scene_where_the_rigs_picture_shows_it`, `test_world_names_every_calibration_file_of_the_rig` |
+| <a id="l26"></a>L26 | 21 Dec | Table top and tool point ([L22](#l22)) | With the table top at 0.20 m and the tool point at the flange, the right arm reports 0.322 m with its gripper standing on the table; the training states' 1 % quantile is 0.336 m. It reports 0.442 m with the table top back at 0.32 m and 0.211 m with the tool point back between the pads. The tool point is an estimate: no source gives it | `60227f6` | `test_right_gripper_on_the_table_reports_the_lowest_height_pi05_was_trained_on`, `test_tool_point_is_the_configured_distance_from_the_flange` |
+| <a id="l27"></a>L27 | 21 Dec | Scene against the same picture, through the camera of [L25](#l25) | The basket and the blue plate stood 0.09 m, the cups 0.05 m and the cardboard box 0.20 m from where the picture has them; the table reached 0.20 m too far on the left arm's side. Eight differences put back one at a time on a copy of the tree: 8 caught | Places set from the picture, `60227f6` | `test_d455_shows_the_scene_where_the_rigs_picture_shows_it` |
 
 ## Open
 
-- [L22](#l22): table top to 0.20 m, and the tool point with it.
-- No sample has run with the fixes of [L21](#l21) and [L24](#l24).
+- No sample has run with the fixes of [L21](#l21), [L24](#l24) and
+  [L25](#l25) to [L27](#l27).
+- The focal length of the D455's picture is taken from the camera's data; the
+  picture alone fits better with a longer one, which puts the scene 0.13 m
+  nearer the arms ([L25](#l25)).
 - The arm's speed under Pi0.5 ([L23](#l23)); the rate of RPent's loop on the
   rig is not published.
 - `vla_handoff` and `vla_left_place` with the plate in a gripper, SAM 3

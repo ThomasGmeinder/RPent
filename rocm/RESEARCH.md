@@ -67,11 +67,17 @@ skills have not held the plate.
    ([L10](TESTING_LEDGER.md#l10)).
 10. **Search the rig's own files before estimating.** The calibration of the
     `base` camera lay in RPent's tests while its pose was being read off
-    photos ([L13](TESTING_LEDGER.md#l13), [L21](TESTING_LEDGER.md#l21)).
+    photos ([L13](TESTING_LEDGER.md#l13), [L21](TESTING_LEDGER.md#l21)). A
+    file that is found is checked against the picture it is to explain: the
+    `d455` file is not the pose of the demo's picture
+    ([L25](TESTING_LEDGER.md#l25)).
 11. **Measure in one named frame against a known length at the same
     distance, and never fit two unknown lengths to one figure.** That put the
-    table 0.12 m too high ([L22](TESTING_LEDGER.md#l22)) and the plates'
-    wall 13 degrees too shallow ([L20](TESTING_LEDGER.md#l20)).
+    table 0.12 m too high ([L22](TESTING_LEDGER.md#l22),
+    [L26](TESTING_LEDGER.md#l26)) and the plates' wall 13 degrees too
+    shallow ([L20](TESTING_LEDGER.md#l20)). A camera fitted to a picture is
+    anchored on points whose place is known, the arms' own joints, not on
+    the objects it is to place ([L27](TESTING_LEDGER.md#l27)).
 12. **A simulated sensor is compared with a recording of the real one**, and
     with every figure of the maker's specification
     ([L24](TESTING_LEDGER.md#l24)).
@@ -94,9 +100,10 @@ skills have not held the plate.
 ## Open questions
 
 - Does Pi0.5 stop wandering with the calibrated `base` camera, the whole
-  wrist picture and the table at 0.20 m? No sample has run with them
-  ([L21](TESTING_LEDGER.md#l21), [L22](TESTING_LEDGER.md#l22),
-  [L24](TESTING_LEDGER.md#l24)).
+  wrist picture, the table at 0.20 m and the tool point at the flange? No
+  sample has run with them ([L21](TESTING_LEDGER.md#l21),
+  [L24](TESTING_LEDGER.md#l24), [L26](TESTING_LEDGER.md#l26),
+  [L27](TESTING_LEDGER.md#l27)).
 - Why does the arm move at 0.105 m/s under Pi0.5 where the video shows
   0.20 m/s? The rate of RPent's loop on the rig is not published
   ([L23](TESTING_LEDGER.md#l23)).
