@@ -53,11 +53,15 @@ most and takes about 80 s.
 | <a id="l25"></a>L25 | 21 Dec | The rig's D455 calibration file in RPent's tests against the picture the rig's D455 recorded in the demo | The file is not the pose of that picture: from its place no direction shows the arms' own points, the table's edges and the basket's rim closer than 25 px; with the place free the fit is 4.7 px, 0.49 m from the file. The simulated `d455` had a fitted field of 54 degrees; a D455 at 640 x 480 has 63.7 | Camera with the D455's field at the pose of the fit, `60227f6` | `test_d455_shows_the_scene_where_the_rigs_picture_shows_it`, `test_world_names_every_calibration_file_of_the_rig` |
 | <a id="l26"></a>L26 | 21 Dec | Table top and tool point ([L22](#l22)) | With the table top at 0.20 m and the tool point at the flange, the right arm reports 0.322 m with its gripper standing on the table; the training states' 1 % quantile is 0.336 m. It reports 0.442 m with the table top back at 0.32 m and 0.211 m with the tool point back between the pads. The tool point is an estimate: no source gives it | `60227f6` | `test_right_gripper_on_the_table_reports_the_lowest_height_pi05_was_trained_on`, `test_tool_point_is_the_configured_distance_from_the_flange` |
 | <a id="l27"></a>L27 | 21 Dec | Scene against the same picture, through the camera of [L25](#l25) | The basket and the blue plate stood 0.09 m, the cups 0.05 m and the cardboard box 0.20 m from where the picture has them; the table reached 0.20 m too far on the left arm's side. Eight differences put back one at a time on a copy of the tree: 8 caught | Places set from the picture, `60227f6` | `test_d455_shows_the_scene_where_the_rigs_picture_shows_it` |
+| <a id="l28"></a>L28 | 21 Dec | Sample 14, the first on the scene of [L21](#l21) and [L24](#l24) to [L27](#l27) | `ok: False`. The right gripper never closed and the right flange came no nearer than 0.59 m to the blue plate. Pi0.5 moved the left arm 0.42 m, out of the range of its training states, into the cardboard box at the green bowl, and pushed the box 67 mm. In samples 8 to 13 the right gripper closed in 6 of 6. Four inputs of Pi0.5 differ from sample 13 at once, so the sample does not name the one it followed | | |
+| <a id="l29"></a>L29 | 21 Dec | Direction of `base_camera` in the calibration file ([L21](#l21)) against a photo of the camera from the side (`dual-franka-deploy.jpg`) | The housing's faces stand 34 and 62 degrees from the horizontal: the camera looks 28 to 34 degrees below the horizontal, read to 8 degrees; the file says 25.1, the camera of samples 8 to 13 looked 59 | None needed | |
 
 ## Open
 
-- No sample has run with the fixes of [L21](#l21), [L24](#l24) and
-  [L25](#l25) to [L27](#l27).
+- Which of the four changed inputs Pi0.5 followed in sample 14
+  ([L28](#l28)): the `base` picture, the wrist pictures over the lower
+  table, the point the state values report, or the places of the objects.
+  One sample on this scene; no run has one of them as its only difference.
 - The focal length of the D455's picture is taken from the camera's data; the
   picture alone fits better with a longer one, which puts the scene 0.13 m
   nearer the arms ([L25](#l25)).

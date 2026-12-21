@@ -10,8 +10,10 @@ bring-up of a real dual-Franka rig. Each lesson links to the rows of
 
 Does the published Pi0.5 checkpoint of RPent's demo do the demo's task (blue
 plate into the cardboard box) on a simulated copy of the authors' rig? Not
-yet: `vla_right_grasp` ended `ok: True` in 3 of 13 samples, and the later
-skills have not held the plate.
+yet: `vla_right_grasp` ended `ok: True` in 3 of 14 samples, and the later
+skills have not held the plate. In the fourteenth, the first on the scene
+as measured against the rig's own picture, Pi0.5 did not go to the plate
+([L28](TESTING_LEDGER.md#l28)).
 
 ## Lessons
 
@@ -89,7 +91,7 @@ skills have not held the plate.
     path, 1.43 m to a plate 0.57 m away, was set against the video
     ([L20](TESTING_LEDGER.md#l20), [L21](TESTING_LEDGER.md#l21)).
 14. **Pi0.5 is sampled.** One run is not a gain or a fix; the pooled count is
-    3 of 13, and no single change has been shown to raise it
+    3 of 14, and no single change has been shown to raise it
     ([L11](TESTING_LEDGER.md#l11), [L14](TESTING_LEDGER.md#l14),
     [L17](TESTING_LEDGER.md#l17)).
 15. **Find the cause on the CPU before a run on the Radeon.** The mass, the
