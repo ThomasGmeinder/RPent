@@ -139,28 +139,37 @@ fps = 15
 
 # The RealSense on the post between the arms.
 #
-# documented: place and direction are the rig's own calibration of
+# documented: the place. `pos_m` is the x, y and z of the rig's calibration of
 # `base_camera` against the right arm's base, the easy_handeye file that
 # RPent's tests load for it
-# (tests/unit_tests/robots/dual_franka/fixtures/third_to_right_base_calib_eye_on_base.yaml):
-# `pos_m` is its x, y and z, `optical_quat_xyzw` its qx, qy, qz and qw. The
-# camera stands halfway between the arms, 0.789 m above their bases, and looks
-# across the table, 25.1 degrees below the horizontal: at the height the
-# grippers meet at, not at the table top.
+# (tests/unit_tests/robots/dual_franka/fixtures/third_to_right_base_calib_eye_on_base.yaml).
+# The camera stands halfway between the arms, 0.789 m above their bases. The
+# photos of the rig agree with that place when the table top lies 0.20 m above
+# the arms' bases (see [table]): in `dual-franka.jpg` and `dual-franka-vr.jpg`
+# of RLinf's guide, taken from behind the arms, the camera's housing is 134 px
+# and 159 px long (90 mm, RealSense's page of the D435) and its middle stands
+# 885 px and 1039 px above the table's near edge, 0.59 m above the table top,
+# read to 0.03 m.
 #
-# The photos of the rig agree with that file when the table top lies 0.20 m
-# above the arms' bases (see [table]). `dual-franka.jpg` and
-# `dual-franka-vr.jpg` of RLinf's guide are taken from behind the arms; the
-# camera's housing is 134 px and 159 px long in them (90 mm, RealSense's page
-# of the D435), and its middle stands 885 px and 1039 px above the table's
-# near edge: 0.59 m above the table top, read to 0.03 m. In the eighth to the
-# thirteenth Pi0.5 sample the camera stood 0.12 m higher, above a table top
-# at 0.32 m, and looked 59 degrees below the horizontal at the middle of the
-# work area.
+# estimate: the direction. No picture of the rig's `base` camera is published,
+# and the sources that were read do not agree with what Pi0.5 does:
+#   * the same calibration file has the camera look across the table, 25.1
+#     degrees below the horizontal; the side photo `dual-franka-deploy.jpg`
+#     gives 28 to 34 degrees, read to 8 degrees. With 42 degrees of field the
+#     picture then shows the far 0.23 m of the table and the partition behind
+#     it, and neither the blue plate nor an arm at `workspace.joint_reset_qpos`.
+#   * With that direction Pi0.5 brought the right gripper within 0.15 m of the
+#     blue plate in 0 of 4 `vla_right_grasp` samples (nearest 0.59, 0.250,
+#     0.251 and 0.177 m). With the camera looking at the middle of the work
+#     area, 59 degrees below the horizontal, it did in 6 of 7 (Fisher's exact
+#     test, p = 0.015); one of the 7 differs from one of the 4 in this
+#     direction alone (README.md, "Runs on the Radeon 8060S").
+# The camera has the direction of those 7 samples; `look_at_m` is the point
+# of the table top on that line of sight.
 # Not published and assumed: the field of view.
 [cameras.fixed.base]
 pos_m = [0.21805217194241686, 0.3410047286324316, 0.789199431837733]
-optical_quat_xyzw = [-0.5953705982581375, 0.5978248726823736, -0.36147425594911003, 0.39683199797658536]
+look_at_m = [0.568, 0.396, 0.199]
 fovy_deg = 42.0
 depth = true
 

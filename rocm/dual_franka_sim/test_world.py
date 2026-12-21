@@ -281,11 +281,13 @@ def test_camera_driver_is_the_class_rpent_reads_intrinsics_from(world):
         camera.disconnect()
 
 
-def test_base_camera_has_the_pose_of_the_rigs_calibration(world):
-    """The calibration the world writes for `base` is the rig's own.
+def test_base_camera_stands_at_the_place_of_the_rigs_calibration(world):
+    """The calibration the world writes for `base` has the place of the rig's own.
 
     RPent's tests load the rig's easy_handeye file of `base_camera`; the world
-    writes the same kind of file from the scene it compiled.
+    writes the same kind of file from the scene it compiled. The place is the
+    rig's. The direction is an estimate (world.toml, [cameras.fixed.base]):
+    the camera looks at the point of the table top that `look_at_m` names.
     """
     _, ready = world
     rig = yaml.safe_load(
@@ -299,19 +301,22 @@ def test_base_camera_has_the_pose_of_the_rigs_calibration(world):
     rig, sim = rig["transformation"], sim["transformation"]
     for axis in "xyz":
         assert sim[axis] == pytest.approx(rig[axis], abs=1e-4), axis
-
-    def rotation(tf):
-        return Rotation.from_quat([tf["qx"], tf["qy"], tf["qz"], tf["qw"]])
-
-    turn = (rotation(rig).inv() * rotation(sim)).magnitude()
-    assert math.degrees(turn) < 0.01
-    # The camera looks across the table, 25 degrees below the horizontal.
-    line_of_sight = rotation(sim).apply([0.0, 0.0, 1.0])
-    assert math.degrees(math.asin(-line_of_sight[2])) == pytest.approx(25.1, abs=0.1)
     # Halfway between the arms.
     arms = CONFIG["arms"]
     halfway = (arms["left_position_m"][1] + arms["right_position_m"][1]) / 2
     assert sim["y"] == pytest.approx(halfway, abs=0.02)
+
+    # The line of sight passes through `look_at_m`, a point of the table top,
+    # 59 degrees below the horizontal.
+    line_of_sight = Rotation.from_quat(
+        [sim["qx"], sim["qy"], sim["qz"], sim["qw"]]
+    ).apply([0.0, 0.0, 1.0])
+    place = np.array([sim["x"], sim["y"], sim["z"]])
+    look_at = np.array(CONFIG["cameras"]["fixed"]["base"]["look_at_m"])
+    assert look_at[2] == pytest.approx(CONFIG["table"]["top_z_m"], abs=0.002)
+    to_point = (look_at - place) / np.linalg.norm(look_at - place)
+    assert math.degrees(math.acos(np.clip(line_of_sight @ to_point, -1.0, 1.0))) < 0.01
+    assert math.degrees(math.asin(-line_of_sight[2])) == pytest.approx(59.0, abs=0.5)
 
 
 def test_world_names_every_calibration_file_of_the_rig():
@@ -479,14 +484,11 @@ def test_depth_and_calibration_locate_the_blue_plate(world, name):
     the camera's optical frame, and the easy_handeye transformation to
     `right_base`.
 
-    `base_camera` looks across the table, over the place the scene gives the
-    plate; for it the plate is put where it sees the table.
+    The plate stands where the scene puts it: both cameras, `base` too, have
+    it in their picture there. Pi0.5 gets the picture of `base`.
     """
     directory, ready = world
-    if name == "base":
-        simlink.command(directory, "reset_objects", poses={"blue_plate": [0.80, 0.12, 0.0]})
-    else:
-        simlink.command(directory, "reset_objects")
+    simlink.command(directory, "reset_objects")
     simlink.command(directory, "wait_objects_at_rest")
     plate = np.array(
         simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"]

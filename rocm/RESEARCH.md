@@ -10,10 +10,13 @@ bring-up of a real dual-Franka rig. Each lesson links to the rows of
 
 Does the published Pi0.5 checkpoint of RPent's demo do the demo's task (blue
 plate into the cardboard box) on a simulated copy of the authors' rig? Not
-yet: `vla_right_grasp` ended `ok: True` in 3 of 14 samples, and the later
-skills have not held the plate. In the fourteenth, the first on the scene
-as measured against the rig's own picture, Pi0.5 did not go to the plate
-([L28](TESTING_LEDGER.md#l28)).
+yet: `vla_right_grasp` ended `ok: True` in 3 of 18 samples, and the later
+skills have not held the plate. With `base_camera` turned as the rig's
+calibration file has it, Pi0.5 did not go to the plate in 4 of 4 samples;
+with the camera on the work area it did in 6 of 7
+([L28](TESTING_LEDGER.md#l28), [L30](TESTING_LEDGER.md#l30)). Where it goes
+to the plate its path wanders, 2.23 m for 0.68 m, and the arms follow the
+targets Pi0.5 sends ([L31](TESTING_LEDGER.md#l31)).
 
 ## Lessons
 
@@ -55,12 +58,13 @@ as measured against the rig's own picture, Pi0.5 did not go to the plate
    ([L08](TESTING_LEDGER.md#l08)), the wrist cameras
    ([L09](TESTING_LEDGER.md#l09)), the place of the cups
    ([L16](TESTING_LEDGER.md#l16)).
-7. **What Pi0.5 sees comes first.** Two differences that were found last
-   were in the pictures: the `base` camera looked 34 degrees off the rig's line of
-   sight ([L21](TESTING_LEDGER.md#l21)), and the wrist picture showed 75 of
-   the lens's 100 degrees ([L24](TESTING_LEDGER.md#l24)). The states Pi0.5
-   received were inside its training range all along
-   ([L18](TESTING_LEDGER.md#l18)).
+7. **What Pi0.5 sees comes first.** The direction of the `base` camera
+   decided whether Pi0.5 went to the plate: 0 of 4 samples with the
+   direction of the rig's calibration file, 6 of 7 with the camera on the
+   work area ([L21](TESTING_LEDGER.md#l21), [L30](TESTING_LEDGER.md#l30)).
+   The wrist picture showed 75 of the lens's 100 degrees
+   ([L24](TESTING_LEDGER.md#l24)). The states Pi0.5 received were inside
+   its training range all along ([L18](TESTING_LEDGER.md#l18)).
 8. **Fix physics by parameters, not by control logic.** A drive written for
    the simulated fingers was replaced by parameters of the gripper model
    after Robotiq's manual ([L12](TESTING_LEDGER.md#l12)).
@@ -72,7 +76,12 @@ as measured against the rig's own picture, Pi0.5 did not go to the plate
     photos ([L13](TESTING_LEDGER.md#l13), [L21](TESTING_LEDGER.md#l21)). A
     file that is found is checked against the picture it is to explain: the
     `d455` file is not the pose of the demo's picture
-    ([L25](TESTING_LEDGER.md#l25)).
+    ([L25](TESTING_LEDGER.md#l25)). The `base` file has no picture to check
+    it against; its direction went into the scene together with three other
+    changes, and it took four more samples to find that it was the one that
+    kept Pi0.5 from the plate ([L28](TESTING_LEDGER.md#l28),
+    [L30](TESTING_LEDGER.md#l30)). A change to what Pi0.5 sees gets a sample
+    of its own.
 11. **Measure in one named frame against a known length at the same
     distance, and never fit two unknown lengths to one figure.** That put the
     table 0.12 m too high ([L22](TESTING_LEDGER.md#l22),
@@ -91,7 +100,7 @@ as measured against the rig's own picture, Pi0.5 did not go to the plate
     path, 1.43 m to a plate 0.57 m away, was set against the video
     ([L20](TESTING_LEDGER.md#l20), [L21](TESTING_LEDGER.md#l21)).
 14. **Pi0.5 is sampled.** One run is not a gain or a fix; the pooled count is
-    3 of 14, and no single change has been shown to raise it
+    3 of 18, and no single change has been shown to raise it
     ([L11](TESTING_LEDGER.md#l11), [L14](TESTING_LEDGER.md#l14),
     [L17](TESTING_LEDGER.md#l17)).
 15. **Find the cause on the CPU before a run on the Radeon.** The mass, the
@@ -101,13 +110,14 @@ as measured against the rig's own picture, Pi0.5 did not go to the plate
 
 ## Open questions
 
-- Which input did Pi0.5 follow in the fourteenth sample, the only one with
-  the calibrated `base` camera, the whole wrist picture, the table at 0.20 m
-  and the tool point at the flange? It left the plate and moved the left arm
-  into the cardboard box. No run has one of these as its only difference
-  ([L21](TESTING_LEDGER.md#l21), [L24](TESTING_LEDGER.md#l24),
-  [L26](TESTING_LEDGER.md#l26), [L27](TESTING_LEDGER.md#l27),
-  [L28](TESTING_LEDGER.md#l28)).
+- Why do Pi0.5's targets wander? The arms follow them, and the states
+  Pi0.5 receives are inside its training range; the single targets, the
+  time of a prediction on the Radeon and the spread of Pi0.5's answers to
+  one unchanged input are not stored by any run yet
+  ([L31](TESTING_LEDGER.md#l31), [L32](TESTING_LEDGER.md#l32)).
+- Where does the rig's `base_camera` look? Its calibration file and a photo
+  give 25 to 34 degrees below the horizontal; Pi0.5 goes to the plate only
+  with 59 ([L29](TESTING_LEDGER.md#l29), [L30](TESTING_LEDGER.md#l30)).
 - Why does the arm move at 0.105 m/s under Pi0.5 where the video shows
   0.20 m/s? The rate of RPent's loop on the rig is not published
   ([L23](TESTING_LEDGER.md#l23)).
