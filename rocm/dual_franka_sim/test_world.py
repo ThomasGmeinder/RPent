@@ -48,6 +48,8 @@ from robots.dual_franka.rpent_env import RPentRealSenseCamera  # noqa: E402
 from robots.franka.rpent_env import realsense_color_intrinsics  # noqa: E402
 
 CONFIG = tomllib.loads((HERE / "world.toml").read_text())
+# The Cartesian compliance RPent hands to RLinf's `FrankyArm` for this rig.
+COMPLIANCE = yaml.safe_load((HERE / "robot.yaml").read_text())["robot"].get("compliance")
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +76,7 @@ def arms(world):
     directory, ready = world
     connected = {}
     for side in ("left", "right"):
-        arm = FrankyArm(ready["arms"][side], realtime_config="ignore")
+        arm = FrankyArm(ready["arms"][side], compliance=COMPLIANCE, realtime_config="ignore")
         arm.connect()
         connected[side] = arm
     try:
@@ -737,8 +739,8 @@ def test_right_arm_lifts_the_blue_plate_by_its_rim(world, arms):
 
     The grasp is the one Pi0.5 ended the fourth `vla_right_grasp` sample in:
     the tool point 23 mm above the table top, over the plate's wall. RLinf's
-    Cartesian impedance tracker pulls with 8 N at most (1000 N/m on an error
-    clipped to 8 mm), so it lifts a plate of 0.12 kg and not one of 1.7 kg.
+    Cartesian impedance tracker pulls with 20 N at most (1000 N/m on an error
+    clipped to 20 mm), of which the plate of 0.12 kg takes 1.2 N.
     """
     directory, ready = world
     arm = arms["right"]
@@ -771,14 +773,19 @@ def test_right_arm_lifts_the_blue_plate_by_its_rim(world, arms):
         assert np.linalg.norm(plate() - at_rest) < 0.002, "the open gripper moved the plate"
         gripper.close()
         simlink.command(directory, "wait_gripper_idle", side="right")
-        # The fingers hold the wall: closed on themselves they report 8.7 mm
-        # (position 229), open 84 mm.
-        assert 0.010 < gripper.position < 0.020
+        # The closing fingers reach the table and push the arm up: 17 mm
+        # against the tracker's 20 N (55 mm against the 8 N of RLinf's
+        # default compliance).
         closed_z = arm.get_state().tcp_pose[2]
+        assert closed_z - (table + 0.023) < 0.030
         go((*grasp_xy, closed_z + 0.10), 20)
         wait_sim(directory, 1.0)
         assert arm.get_state().tcp_pose[2] - closed_z > 0.09
-        assert plate()[2] - at_rest[2] > 0.08, "the plate did not come up with the gripper"
+        # The fingers hold the wall: they report 13.7 mm; closed on themselves
+        # they report 8.7 mm (position 229), open 84 mm.
+        assert 0.010 < gripper.position < 0.020
+        # The plate's centre comes up 70 mm: it hangs 30 degrees from level.
+        assert plate()[2] - at_rest[2] > 0.06, "the plate did not come up with the gripper"
         go((*grasp_xy, table + 0.06), 20)
         gripper.open()
         simlink.command(directory, "wait_gripper_idle", side="right")
@@ -803,7 +810,7 @@ def test_right_gripper_on_the_table_reports_the_lowest_height_pi05_was_trained_o
     the states Pi0.5 was trained on have the right tool point below 0.336 m.
     The right arm is sent 20 mm below the table top over the free table, in
     the orientation of its reset pose. RLinf's Cartesian impedance tracker
-    presses with 8 N at most, so the gripper stops on the table top.
+    presses with 20 N at most, so the gripper stops on the table top.
     """
     directory, _ = world
     arm = arms["right"]
@@ -825,6 +832,43 @@ def test_right_gripper_on_the_table_reports_the_lowest_height_pi05_was_trained_o
         z = arm.get_state().tcp_pose[2]
         assert z > table, "the gripper went through the table top"
         assert TRAINED_RIGHT_TOOL_Z_Q01 - 0.010 < z <= TRAINED_RIGHT_TOOL_Z_Q01
+        go(table + 0.12, 30)
+    finally:
+        arm.reset_joint(CONFIG["arms"]["right_reset_q"])
+
+
+def test_right_arm_rises_as_fast_as_the_rig_in_the_video(world, arms):
+    """The right arm follows a rise of 0.20 m/s, the lift of the demo video.
+
+    In the video (6.4 times the rig's speed) the plate's free end rises 193 px
+    in the 6 frames after the plate leaves the table (frames 47 to 53): 0.26 m
+    in 1.28 s at the 1.35 mm per pixel of the plate at rest, 0.20 m/s, read
+    to 5 px per frame. With RLinf's default compliance the law of franky's
+    tracker holds the tool point to 0.126 m/s (1000 N/m on an error clipped
+    to 8 mm, against a damping of 2 sqrt(1000) N s/m); robot.yaml sets the
+    compliance of RLinf's dual-Franka rig configurations.
+    """
+    directory, _ = world
+    arm = arms["right"]
+    table = CONFIG["table"]["top_z_m"]
+    over = np.array([0.45, 0.05])
+
+    def go(z, steps):
+        start = arm.get_state().tcp_pose.copy()
+        for i in range(1, steps + 1):
+            target = start.copy()
+            target[:3] += i / steps * (np.array([*over, z]) - start[:3])
+            arm.move_tcp_pose(target)
+            wait_sim(directory, 0.1)
+
+    try:
+        go(table + 0.12, 50)
+        go(table + 0.03, 40)
+        wait_sim(directory, 1.5)
+        start_z = arm.get_state().tcp_pose[2]
+        # 13 targets of 20 mm, one per 0.1 s of the arms' clock.
+        go(start_z + 0.26, 13)
+        assert arm.get_state().tcp_pose[2] - start_z > 0.23
         go(table + 0.12, 30)
     finally:
         arm.reset_joint(CONFIG["arms"]["right_reset_q"])

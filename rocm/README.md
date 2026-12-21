@@ -44,7 +44,8 @@ a wire basket and a cardboard box.
 - [`robot.yaml`](dual_franka_sim/robot.yaml) is RPent's
   [`robots/dual_franka/config/example.yaml`](../robots/dual_franka/config/example.yaml)
   with other values only for the arm addresses, the gripper serial ports, the
-  cameras and the calibration files.
+  cameras and the calibration files, and with `robot.compliance`, which the
+  example does not set: the block of RLinf's dual-Franka rig configurations.
 - [`world.toml`](dual_franka_sim/world.toml) holds the scene: the positions of
   the arms, the table, the objects, the cameras and the light. Values that
   RPent does not document for the authors' rig are marked there as estimates.
@@ -114,8 +115,9 @@ value and the simulated rig differs.
 | Tool point of the arm | The rig's `F_T_EE` is not published | 0.155 m from the flange, turned 90 degrees, fitted to the states Pi0.5 was trained on ([`world.toml`](dual_franka_sim/world.toml), `[gripper]`) | Estimate |
 | Wrist camera on the gripper | A Lumos camera; its mass and its place on the gripper are not published | No mass; the place is read off the demo video | Estimate |
 | Commands to the arms | RLinf's `FrankyArm` over libfranka's network protocol | The same driver and protocol, answered by franky-sim | Same |
+| Speed at which the arms follow their targets | RLinf's `FrankyArm` pulls the tool point to its target with a stiffness on an error that is clipped, against a damping of 2 sqrt(stiffness) (franky 1.1.3 of the installed wheel, branch `wheel-builds-enhance-impedance-control` of [Brunch-Life/franky](https://github.com/Brunch-Life/franky), `cartesian_impedance_base.cpp`, lines 47, 87 and 103). The tool point therefore moves at most at sqrt(stiffness) x clip / 2 per axis. RPent's example sets no `robot.compliance`; RLinf's defaults then apply (1000 N/m on 8 mm, 50 N m/rad on 0.04 rad): 0.126 m/s and 8 degrees/s. Three of RLinf's dual-Franka rig configurations, among them `evaluations/realworld/realworld_dual_franka_pi05_RTC.yaml` and the one for collecting data by teleoperation, set 1000 N/m on 20 mm, 40 N m/rad on 0.3 rad and targets of at most 20 mm each: 0.316 m/s and 54 degrees/s, and 0.20 m/s for targets sent every 0.1 s. The compliance of the demo rig is not published. In the demo video, labelled 6.4 times the rig's speed, the lifted plate's free end rises 193 px in 6 frames (frames 47 to 53): 0.26 m in 1.28 s, 0.20 m/s, read by eye to 5 px per frame at the 1.35 mm per pixel of the plate at rest | Before: RLinf's defaults. A rise of 270 mm sent at 0.20 m/s was followed at 0.125 m/s at most, 112 mm behind, and a turn of 45 degrees sent in 1.0 s took 5.1 s. Now [`robot.yaml`](dual_franka_sim/robot.yaml) sets the block of RLinf's rig configurations: 0.241 m/s, 15 mm behind, and 2.3 s for the turn. With the right gripper closed on the blue plate's rim and the arm sent 0.27 m up at 0.20 m/s, the plate's free end is 169 mm up after 1.3 s (89 mm before; 261 mm in the video's 1.28 s) | Estimate: RLinf's block is the published one that follows the video's 0.20 m/s; the plate still rises slower than in the video |
 | Motor friction of the arms | Compensated for a commanded torque (libfranka, "External Controller") | franky-sim's arm model has 1.137 N m of dry friction per joint; the world takes it off for a commanded torque | Removed |
-| Collision reflex of the arms | The arm stops above the thresholds RLinf sets: 80 and 11 N m at the joints, 100 N and 25 N m at the tool (libfranka, `setCollisionBehavior`) | franky-sim answers the command and trips no reflex ("Collision behavior is not simulated", `franka_robot_protocol.py`). RLinf's tracker itself pushes with 8 N and 2 N m at most | Open |
+| Collision reflex of the arms | The arm stops above the thresholds RLinf sets: 80 and 11 N m at the joints, 100 N and 25 N m at the tool (libfranka, `setCollisionBehavior`) | franky-sim answers the command and trips no reflex ("Collision behavior is not simulated", `franka_robot_protocol.py`). RLinf's tracker itself pushes with 20 N and 12 N m at most (1000 N/m on 20 mm, 40 N m/rad on 0.3 rad) | Open |
 | Load the arm's controller compensates | Set in the arm's own settings; not published for the rig | The mass of the simulated gripper | Estimate |
 | Wrist camera picture | Lumos fisheye, 172.52 degrees, 1280 x 1280 resized to 640 x 480 (RLinf's `LumosCamera`, Lumos's product page) | The same field and size; the lens is assumed equidistant | Removed; estimate (lens) |
 | Place of `base_camera` | On the post at the table's near edge, halfway between the arms: 0.59 m above the table top and 0.05 m beyond the edge, measured in the photos of the rig in RLinf's and RPent's dual-Franka guides with the camera's own length of 90 mm (RealSense's page of the D435) | The same place ([`world.toml`](dual_franka_sim/world.toml), `[cameras.fixed.base]`); it stood 0.70 m above the table top and 0.17 m before the edge | Removed, to the 0.03 m and 0.04 m the photos can be read to |
@@ -150,7 +152,8 @@ against Intel's data sheets.
 - The robot configuration: in a copy of [`robot.yaml`](dual_franka_sim/robot.yaml),
   `robot.arms.<side>.ip`, `robot.arms.<side>.gripper.connection`, the camera
   entries (serial number, and the type RPent's example gives) and
-  `perception.calibration` get the values of the real rig. No other key
+  `perception.calibration` get the values of the real rig, and
+  `robot.compliance` the block the real rig is run with. No other key
   differs from RPent's example;
   [`test_robot_config.py`](dual_franka_sim/test_robot_config.py) pins that.
 - `world.py`, `sim_operator.py` and the variable `RLINF_EXT_MODULE` of
@@ -167,14 +170,14 @@ against Intel's data sheets.
 
 ### Tests that need no GPU
 
-112 scenarios, 112 pass, 0 fail.
+114 scenarios, 114 pass, 0 fail.
 
 | Test | Scenarios | Command, from RPent's directory |
 |---|---|---|
 | [`test_check_no_nvidia.sh`](test_check_no_nvidia.sh) | 16 | `bash rocm/test_check_no_nvidia.sh` |
 | [`test_sam3_reference_server.py`](test_sam3_reference_server.py), with a stand-in for the SAM 3 worker | 17 | `.venv-dual-franka/bin/python -m pytest rocm/test_sam3_reference_server.py -p no:cacheprovider` |
 | [`test_pi05_checkpoint_layout.py`](test_pi05_checkpoint_layout.py) | 3 | `.venv-dual-franka/bin/python -m pytest rocm/test_pi05_checkpoint_layout.py -p no:cacheprovider` |
-| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_model.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 60 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
+| [`dual_franka_sim/`](dual_franka_sim/) (`test_world.py`, `test_robotiq_model.py`, `test_robotiq_modbus.py`, `test_robot_config.py`), with RLinf's `FrankyArm` and `RobotiqGripper` as the clients and the cameras rendered on the CPU | 62 | `.venv-dual-franka/bin/python -m pytest rocm/dual_franka_sim/ -p no:cacheprovider` |
 | [`duobench/test_run.sh`](duobench/test_run.sh) | 16 | `bash rocm/duobench/test_run.sh` |
 
 `check_no_nvidia.sh` passes for `.venv-dual-franka` and for
@@ -233,7 +236,9 @@ came up with the gripper, its centre 111 mm for 118 mm of the tool point,
 hanging 16 degrees from level. Both are tests now
 (`test_objects_weigh_what_their_kind_states`,
 `test_right_arm_lifts_the_blue_plate_by_its_rim`). The fifth sample ran
-with the stated masses.
+with the stated masses. The 8 N are those of RLinf's default compliance, which
+the first eleven samples ran with; with `robot.compliance` of `robot.yaml` the
+tracker pulls with 20 N at most.
 
 The first five samples ran with the fingers of the gripper model: a spring
 that pressed the plate's rim of 2.5 mm with 19 N, where the rig's gripper

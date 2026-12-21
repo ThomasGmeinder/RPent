@@ -2,7 +2,8 @@
 
 The simulated rig is driven like the real one, so its configuration is RPent's
 example (robots/dual_franka/config/example.yaml) with other values only where
-the example names a piece of hardware.
+the example names a piece of hardware, and with the Cartesian compliance of
+RLinf's dual-Franka rig configurations, which the example does not set.
 
 Run from RPent's directory::
 
@@ -52,8 +53,26 @@ def differing_keys(a, b, path=()) -> set[tuple]:
     return {path} if a != b else set()
 
 
-def test_only_the_hardware_values_differ_from_rpents_example():
-    assert differing_keys(SIM, EXAMPLE) == HARDWARE
+# The compliance block of RLinf's dual-Franka rig configurations: the same in
+# evaluations/realworld/realworld_dual_franka_pi05_RTC.yaml and in
+# examples/embodiment/config/realworld_dual_franka_collect_data_pico.yaml.
+RLINF_RIG_COMPLIANCE = {
+    "translational_stiffness": 1000,
+    "rotational_stiffness": 40,
+    "translational_clip": 0.02,
+    "rotational_clip": 0.3,
+    "max_step": 0.02,
+    "max_step_rad": 0.30,
+    "max_delta_tau": 0.2,
+}
+
+
+def test_only_the_hardware_values_and_the_compliance_differ_from_rpents_example():
+    assert differing_keys(SIM, EXAMPLE) == HARDWARE | {("robot", "compliance")}
+
+
+def test_compliance_is_the_one_of_rlinfs_dual_franka_rig_configurations():
+    assert SIM["robot"]["compliance"] == RLINF_RIG_COMPLIANCE
 
 
 def test_arms_are_the_addresses_the_world_answers_on():
