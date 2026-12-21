@@ -182,20 +182,29 @@ depth = true
 # documented: the rig's wrist cameras are of type `lumos`. RLinf's
 # `LumosCamera` reads a square frame of 1280 x 1280 and resizes it to the
 # picture's 640 x 480; Lumos publishes that camera as a fisheye with a field
-# of view of 172.52 degrees horizontally and vertically
-# (lumosbot.tech/products/fastumi-pro). `fisheye_field_deg` is that field, for
-# the picture's width and for its height. Not published and assumed: that the
-# lens is equidistant, and where the camera sits on the gripper.
+# of view of 172.52 degrees horizontally and vertically and of 200 degrees
+# along the diagonal (lumosbot.tech/products/fastumi-pro). `fisheye_field_deg`
+# is the field of the picture's width and of its height,
+# `fisheye_diagonal_field_deg` the one of its diagonal: the picture reaches
+# 100 degrees from the axis, so only its four corners are black.
+# measured: in three frames of Lumos's own recording of that camera
+# (huggingface.co/datasets/LumosRobotics-FastUMIPro/example_data_fastumi_pro_raw,
+# task1/session_1/right_hand_250801DR48FB25002625, 1280 x 1280) the picture
+# ends 709 px to 747 px from the middle along the diagonals; an equidistant
+# lens with these two fields ends at 742 px.
+# Not published and assumed: where the camera sits on the gripper.
 [cameras.wrist.left_wrist]
 pos_m = [0.0, -0.075, 0.03]
 look_at_m = [0.0, 0.0, 0.22]
 fisheye_field_deg = 172.52
+fisheye_diagonal_field_deg = 200.0
 depth = false
 
 [cameras.wrist.right_wrist]
 pos_m = [0.0, -0.075, 0.03]
 look_at_m = [0.0, 0.0, 0.22]
 fisheye_field_deg = 172.52
+fisheye_diagonal_field_deg = 200.0
 depth = false
 
 # The scene of the demo "Sorting Dishes After a Goal Change": the wire basket

@@ -71,6 +71,20 @@ def wait_sim(directory: Path, seconds: float) -> None:
     simlink.command(directory, "wait_sim_time", until_s=now + seconds)
 
 
+def wait_frame(directory: Path, name: str, seconds: float = 30.0) -> None:
+    """Returns when camera `name` has rendered the scene as it is at this call.
+
+    The renderer stamps each frame with the simulated time of the state it
+    shows. On the CPU a wrist camera's frame takes one to two seconds.
+    """
+    now = simlink.command(directory, "status")["sim_time_s"]
+    reader = simlink.FrameReader(directory, name)
+    while reader.read()[1] < now:
+        if simlink.command(directory, "status")["sim_time_s"] > now + seconds:
+            pytest.fail(f"camera {name} rendered no frame in {seconds} simulated seconds")
+        wait_sim(directory, 0.1)
+
+
 @pytest.fixture
 def arms(world):
     directory, ready = world
@@ -271,25 +285,38 @@ def test_base_camera_has_the_pose_of_the_rigs_calibration(world):
 def test_fisheye_map_is_equidistant():
     # A ray at an angle from the axis lands at a distance from the centre
     # proportional to the angle; the width and the height each span the field.
-    field = 172.52
-    row, col, outside = renderer.fisheye_map(640, 480, field)
-    limit = math.radians(renderer.FISHEYE_SOURCE_FOVY_DEG) / 2
-    size = renderer.FISHEYE_SOURCE_PX
+    field, diagonal = 172.52, 200.0
+    face, row, col, outside = renderer.fisheye_map(640, 480, field, diagonal)
+    size = renderer.FISHEYE_FACE_PX
 
-    def source(angle_deg):
-        # Where a pinhole of the source's field of view draws a ray at this angle.
-        return (math.tan(math.radians(angle_deg)) / math.tan(limit) + 1) / 2 * size
-
-    for fraction in (0.25, 0.5, 0.75):
-        angle = fraction * field / 2
+    for fraction in (0.25, 0.5, 0.75, 0.97):
+        angle = math.radians(fraction * field / 2)
         right = int(320 + fraction * 320)  # `fraction` of the way to the right edge
         below = int(240 + fraction * 240)  # and of the way to the lower edge
-        assert col[240, right] == pytest.approx(source(angle), abs=4), fraction
-        assert row[240, right] == pytest.approx(size / 2, abs=2), fraction
-        assert row[below, 320] == pytest.approx(source(angle), abs=4), fraction
-        assert not outside[240, right] and not outside[below, 320]
-    # A ray the source render does not hold: 83 degrees off the axis.
-    assert outside[240, int(320 + 0.96 * 320)]
+        if angle < math.pi / 4:
+            # The face ahead, a pinhole picture of 90 degrees.
+            across = (math.tan(angle) + 1) / 2 * size
+            expected = (0, size / 2, across), (0, across, size / 2)
+        else:
+            # The face to the right and the face below: the ray is 90 degrees
+            # minus its angle before the middle of that face, on the side of
+            # the face that borders the face ahead.
+            across = (1 - 1 / math.tan(angle)) / 2 * size
+            expected = (1, size / 2, across), (4, across, size / 2)
+        for (at_row, at_col), (on_face, on_row, on_col) in zip(((240, right), (below, 320)), expected):
+            assert face[at_row, at_col] == on_face, fraction
+            assert row[at_row, at_col] == pytest.approx(on_row, abs=4), fraction
+            assert col[at_row, at_col] == pytest.approx(on_col, abs=4), fraction
+            assert not outside[at_row, at_col]
+    # The lens shows 100 degrees from its axis: the picture reaches the four
+    # edges of the frame, and only the corners are black (Lumos's recording:
+    # the picture ends 709 px to 747 px from the middle of 1280 x 1280).
+    x, y = np.meshgrid((np.arange(640) + 0.5) / 320 - 1, (np.arange(480) + 0.5) / 240 - 1)
+    assert (outside == (np.hypot(x, y) > (diagonal / 2) / (field / 2))).all()
+    assert not outside[240, 0] and not outside[0, 320] and not outside[240, 639] and not outside[479, 320]
+    assert outside[0, 0] and outside[0, 639] and outside[479, 0] and outside[479, 639]
+    # The part of the frame beyond a circle of 100 / 86.26 half-widths.
+    assert outside.mean() == pytest.approx(0.0707, abs=0.002)
 
 
 @pytest.mark.parametrize("name", ["left_wrist", "right_wrist"])
@@ -298,12 +325,14 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
 
     That is the frame RLinf's `LumosCamera` delivers on the rig. From the arms'
     reset pose the plate is more than 60 degrees off the camera's axis; a
-    pinhole camera of 90 degrees does not show it at all.
+    pinhole camera of 90 degrees does not show it at all. The picture reaches
+    100 degrees from the axis, as the lens does, and shows the gripper whole.
     """
     directory, _ = world
-    # The plate is put in front of the right arm for this check: there both
-    # wrist cameras see all of it, far from their axes, past the cups.
-    simlink.command(directory, "reset_objects", poses={"blue_plate": [0.56, 0.10, 0.0]})
+    # The plate is put where the camera sees all of it, far from its axis,
+    # beside its own gripper.
+    place = {"left_wrist": [0.56, 0.10, 0.0], "right_wrist": [0.58, 0.28, 0.0]}[name]
+    simlink.command(directory, "reset_objects", poses={"blue_plate": place})
     simlink.command(directory, "wait_objects_at_rest")
     plate = simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"]
     model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
@@ -312,6 +341,7 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     data.qpos[:] = qpos
     mujoco.mj_forward(model, data)
     field = CONFIG["cameras"]["wrist"][name]["fisheye_field_deg"]
+    diagonal = CONFIG["cameras"]["wrist"][name]["fisheye_diagonal_field_deg"]
 
     def pixel(point):
         # The camera's frame: x right, y up, looking along -z.
@@ -321,13 +351,29 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
         radius = angle / (math.radians(field) / 2) / sideways
         return (x * radius + 1) / 2 * 640, (1 - y * radius) / 2 * 480, math.degrees(angle)
 
+    wait_frame(directory, name)
     camera = open_camera(name, depth=False)
     try:
-        wait_sim(directory, 0.5)
         frame = camera.get_observation(timeout=8)["frame"].astype(int)
         intrinsics = camera.get_color_intrinsics()
     finally:
         camera.disconnect()
+    # The picture fills the frame up to its four edges; the corners, more
+    # than 100 degrees from the axis, are black.
+    outside = renderer.fisheye_map(640, 480, field, diagonal)[3]
+    assert not frame[outside].any()
+    for strip in (frame[200:280, :6], frame[200:280, -6:], frame[:6, 280:360], frame[-6:, 280:360]):
+        assert strip.any(), "the picture does not reach an edge of the frame"
+    # The gripper's body stands between the lens and the tool's axis, 40 mm
+    # from the lens. A renderer with MuJoCo's default near plane cuts the
+    # body open and shows the table through it.
+    camera_id = model.camera(name).id
+    gripper = model.cam_bodyid[camera_id]
+    on_axis = data.xpos[gripper] + data.xmat[gripper].reshape(3, 3) @ (0, 0, model.cam_pos[camera_id][2])
+    col, row, angle = pixel(on_axis)
+    assert 60 < angle < 80
+    towards_axis = frame[int(row) - 25 : int(row) + 26, int(col) - 40 : int(col) + 41]
+    assert towards_axis.max() < 100, "the table shows where the gripper's body is"
     blue = (frame[..., 0] > frame[..., 2] + 40) & (frame[..., 0] > 150)
     # The middle of the plate's eating surface, 4 mm above where it stands.
     col, row, angle = pixel(np.array(plate) + (0, 0, 0.004))
@@ -348,8 +394,8 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     for turn in np.arange(12) * math.pi / 6:
         outward = np.array([math.cos(turn), math.sin(turn), 0.0])
         col, row, angle = pixel(np.array(plate) + rim_r * outward + (0, 0, height))
-        if angle > renderer.FISHEYE_SOURCE_FOVY_DEG / 2 - 1.5:
-            continue  # at the black border beyond the source render
+        if angle > diagonal / 2 - 1.5:
+            continue  # at the black corners beyond the lens's field
         checked += 1
         wall_col, wall_row, _ = pixel(np.array(plate) + wall_r * outward + (0, 0, height / 2))
         off = min(

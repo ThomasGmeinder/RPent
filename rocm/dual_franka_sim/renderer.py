@@ -32,11 +32,23 @@ FRAME_HEADER_BYTES = 16
 DEPTH_UNIT_M = 0.001
 # Depth the camera reports nothing for, as a RealSense does beyond its range.
 MAX_DEPTH_M = 10.0
-# A fisheye camera is rendered as a square pinhole picture of this size and
-# field of view, which `fisheye_map` warps: MuJoCo's OpenGL renderer draws no
-# fisheye projection (MuJoCo 4.2.0: only its Warp renderer does).
-FISHEYE_SOURCE_PX = 960
-FISHEYE_SOURCE_FOVY_DEG = 150.0
+# A fisheye camera is rendered as five square pinhole pictures of 90 degrees,
+# the faces of a cube around the camera, which `fisheye_map` warps into one
+# picture: MuJoCo's OpenGL renderer draws no fisheye projection (MuJoCo 4.2.0:
+# only its Warp renderer does), and one pinhole picture cannot hold the 100
+# degrees from the axis that the lens of the rig's wrist cameras shows.
+FISHEYE_FACE_PX = 480
+FISHEYE_FACE_FOVY_DEG = 90.0
+FISHEYE_NEAR_M = 0.005
+# The direction each face looks in and its upper side, in the camera's frame
+# (x to the right, y up, the camera looks along -z): ahead, right, left, up, down.
+FISHEYE_FACES = (
+    ((0.0, 0.0, -1.0), (0.0, 1.0, 0.0)),
+    ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ((-1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    ((0.0, -1.0, 0.0), (0.0, 0.0, -1.0)),
+)
 
 
 def select_egl_device(kind: str) -> int:
@@ -73,27 +85,60 @@ def read_state(state: np.ndarray) -> tuple[float, np.ndarray]:
             return sim_time, qpos
 
 
-def fisheye_map(width: int, height: int, field_deg: float) -> tuple[np.ndarray, ...]:
-    """Index arrays that warp the square source render into a fisheye picture.
+def fisheye_map(
+    width: int, height: int, field_deg: float, diagonal_field_deg: float
+) -> tuple[np.ndarray, ...]:
+    """Index arrays that warp the five faces of `FISHEYE_FACES` into a fisheye picture.
 
     The lens is equidistant: a ray at an angle from the optical axis lands at
     a distance from the picture's centre that is proportional to the angle.
     The picture's width and its height each span `field_deg`, as the frame of
     a Lumos wrist camera does after RLinf's `LumosCamera` has resized its
-    square 1280 x 1280 frame to `width` x `height`. Returns, for every pixel,
-    its row and its column in the source render, and whether its ray lies
-    outside the source render; such a pixel is black.
+    square 1280 x 1280 frame to `width` x `height`. The lens shows
+    `diagonal_field_deg` along the frame's diagonal; beyond half of it the
+    frame is black, which leaves the four corners black. Returns, for every
+    pixel, the face its ray lands on, its row and its column in that face, and
+    whether its ray lies outside the lens's field.
     """
     x, y = np.meshgrid(
         (np.arange(width) + 0.5) / width * 2 - 1, (np.arange(height) + 0.5) / height * 2 - 1
     )
-    radius = np.hypot(x, y)
+    radius = np.maximum(np.hypot(x, y), 1e-9)
     angle = radius * math.radians(field_deg) / 2
-    limit = math.radians(FISHEYE_SOURCE_FOVY_DEG) / 2
-    scale = np.tan(np.minimum(angle, 0.999 * limit)) / math.tan(limit) / np.maximum(radius, 1e-9)
-    col = np.clip(((x * scale + 1) / 2 * FISHEYE_SOURCE_PX).astype(int), 0, FISHEYE_SOURCE_PX - 1)
-    row = np.clip(((y * scale + 1) / 2 * FISHEYE_SOURCE_PX).astype(int), 0, FISHEYE_SOURCE_PX - 1)
-    return row, col, angle > limit
+    # The ray of every pixel in the camera's frame; the picture's y points down.
+    ray = np.stack(
+        [np.sin(angle) * x / radius, -np.sin(angle) * y / radius, -np.cos(angle)], axis=-1
+    )
+    ahead = np.stack([ray @ np.array(forward) for forward, _ in FISHEYE_FACES])
+    face = np.argmax(ahead, axis=0)
+    row = np.zeros_like(face)
+    col = np.zeros_like(face)
+    for index, (forward, up) in enumerate(FISHEYE_FACES):
+        right = np.cross(forward, up)
+        depth = np.maximum(ray @ np.array(forward), 1e-9)
+        on_face = face == index
+        col[on_face] = ((ray @ right / depth + 1) / 2 * FISHEYE_FACE_PX)[on_face]
+        row[on_face] = ((1 - ray @ np.array(up) / depth) / 2 * FISHEYE_FACE_PX)[on_face]
+    limit = FISHEYE_FACE_PX - 1
+    return face, np.clip(row, 0, limit), np.clip(col, 0, limit), angle > math.radians(diagonal_field_deg) / 2
+
+
+def render_fisheye(renderer, camera_axes: np.ndarray, fisheye: tuple[np.ndarray, ...]) -> np.ndarray:
+    """The fisheye picture of the camera `renderer.update_scene` was called for.
+
+    `camera_axes` are the camera's axes in the world (the columns of its
+    `xmat`). Each face is the scene's camera turned to look along that face.
+    """
+    face, row, col, outside = fisheye
+    faces = np.empty((len(FISHEYE_FACES), FISHEYE_FACE_PX, FISHEYE_FACE_PX, 3), dtype=np.uint8)
+    for index, (forward, up) in enumerate(FISHEYE_FACES):
+        for gl_camera in renderer.scene.camera:
+            gl_camera.forward[:] = camera_axes @ np.array(forward)
+            gl_camera.up[:] = camera_axes @ np.array(up)
+        faces[index] = renderer.render()
+    rgb = faces[face, row, col]
+    rgb[outside] = 0
+    return rgb
 
 
 def main() -> int:
@@ -129,9 +174,14 @@ def main() -> int:
 
     fisheye = None
     if "fisheye_field_deg" in spec:
-        fisheye = fisheye_map(width, height, spec["fisheye_field_deg"])
-        model.vis.global_.offwidth = model.vis.global_.offheight = FISHEYE_SOURCE_PX
-        renderer = mujoco.Renderer(model, FISHEYE_SOURCE_PX, FISHEYE_SOURCE_PX)
+        fisheye = fisheye_map(
+            width, height, spec["fisheye_field_deg"], spec["fisheye_diagonal_field_deg"]
+        )
+        model.vis.global_.offwidth = model.vis.global_.offheight = FISHEYE_FACE_PX
+        # The gripper's body is 40 mm beside the lens; MuJoCo's default near
+        # plane (1 % of the model's extent, 47 mm here) would cut it away.
+        model.vis.map.znear = FISHEYE_NEAR_M / model.stat.extent
+        renderer = mujoco.Renderer(model, FISHEYE_FACE_PX, FISHEYE_FACE_PX)
     else:
         renderer = mujoco.Renderer(model, height, width)
     renderer_name = GL.glGetString(GL.GL_RENDERER).decode()
@@ -156,11 +206,10 @@ def main() -> int:
         data.time = sim_time
         mujoco.mj_forward(model, data)
         renderer.update_scene(data, args.camera)
-        rgb = renderer.render()
-        if fisheye is not None:
-            row, col, outside = fisheye
-            rgb = rgb[row, col]
-            rgb[outside] = 0
+        if fisheye is None:
+            rgb = renderer.render()
+        else:
+            rgb = render_fisheye(renderer, data.camera(args.camera).xmat.reshape(3, 3), fisheye)
         if depth:
             renderer.enable_depth_rendering()
             metres = renderer.render()

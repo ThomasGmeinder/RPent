@@ -843,11 +843,11 @@ def add_fixed_camera(worldbody: ET.Element, name: str, spec: dict) -> None:
 def add_wrist_camera(gripper_body: ET.Element, name: str, spec: dict) -> None:
     """A camera on the gripper's base, with a small housing to be seen.
 
-    A fisheye camera gets the field of view of the pinhole picture that
-    renderer.py warps into the fisheye picture.
+    A fisheye camera gets the field of view of the square pinhole pictures
+    that renderer.py warps into the fisheye picture.
     """
     pos = spec["pos_m"]
-    fovy = renderer.FISHEYE_SOURCE_FOVY_DEG if "fisheye_field_deg" in spec else spec["fovy_deg"]
+    fovy = renderer.FISHEYE_FACE_FOVY_DEG if "fisheye_field_deg" in spec else spec["fovy_deg"]
     ET.SubElement(
         gripper_body,
         "camera",
@@ -904,6 +904,7 @@ def camera_description(width: int, height: int, spec: dict) -> dict:
         "ppx": (width - 1) / 2,
         "ppy": (height - 1) / 2,
         "fisheye_field_deg": spec["fisheye_field_deg"],
+        "fisheye_diagonal_field_deg": spec["fisheye_diagonal_field_deg"],
     }
 
 
