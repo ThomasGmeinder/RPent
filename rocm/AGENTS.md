@@ -30,6 +30,17 @@ matter whether it runs on the CPU or on the GPU, or how long it takes.
 4. A question to the user, and a request for permission for an expensive run,
    come only after the video and the progress report of the same reply.
 
+## Pictures of the rig as a source
+
+1. A picture of the rig is named as the source of the place of a part only
+   after the simulated part was rendered from the side the picture shows it
+   from, once for each place that is in question, and the renders stand beside
+   the picture. A picture that was only looked at is not named as a source.
+2. Before pictures of two recordings go into one measurement, check that they
+   show the same part: the same housing and the same bracket. RPent's and
+   RLinf's material shows the rig in more than one state; every figure names
+   the recording it was read from.
+
 ## Temporary pictures and videos
 
 Pictures and videos the agent makes for the user (`.png`, `.jpg`, `.gif`,
