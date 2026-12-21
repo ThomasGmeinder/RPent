@@ -61,9 +61,21 @@ tcp_offset_m = 0.155
 # where the right gripper takes a dish from the table. With the gripper
 # standing on the table top the right arm reports 0.011 m to 0.018 m above the
 # top (measured, at 41 and 27 degrees from straight down): 0.331 m to 0.338 m
-# with this value, 0.311 m to 0.318 m with the 0.30 m it had. An estimate, to
-# 0.01 m; the photos of the rig show the top 0.33 m above the bases, read to
-# 0.05 m.
+# with this value, 0.311 m to 0.318 m with the 0.30 m it had.
+#
+# Open: this value is 0.12 m too high, and it stands until `tcp_offset_m` of
+# [gripper] changes with it. Two measurements put the rig's table top 0.20 m
+# above the arms' bases, each read to 0.03 m:
+#   * the rig's calibration has `base_camera` 0.789 m above the right arm's
+#     base, and RLinf's photos have it 0.59 m above the table top (see
+#     [cameras.fixed.base]);
+#   * in `dual.jpeg` of RLinf's guide the arms and the table's legs stand on
+#     one platform. With the floor's horizon at row 374 of the photo (where
+#     the table's two ends meet), the four legs in front are 0.19 m to 0.23 m
+#     long up to the table top, scaled by the 0.333 m from each arm's base to
+#     its second joint.
+# The tool point the rig's arms report is then 0.14 m above the table top
+# where the right gripper takes a dish, not at the fingertips.
 top_z_m = 0.32
 # measured: in the picture the rig's D455 recorded (real-world-demo01.mp4,
 # 16 s) the table's edge away from the arms lies 0.26 m to 0.35 m from the
@@ -121,25 +133,28 @@ fps = 15
 
 # The RealSense on the post between the arms.
 #
-# measured: the camera's place, in the photos of the rig in RLinf's and
-# RPent's dual-Franka guides.
-#   * Height. `dual-franka.jpg` and `dual-franka-vr.jpg` are taken from behind
-#     the arms. The camera's housing is 134 px and 159 px long in them, and
-#     1.99 times as long as the post is wide in both. The housing has the
-#     rounded ends of RealSense's D430 series, which is 90 mm long (RealSense's
-#     page of the D435); the post is then a profile of 45 mm. The middle of the
-#     housing stands 885 px and 1039 px above the table's near edge: 0.59 m
-#     above the table top in both photos, read to 0.03 m.
-#   * Along the table. In `dual-franka-deploy.jpg` and
-#     `dual-franka-deploy-rlinf.jpg`, taken from the sides, the post stands
-#     against the table's near edge, and the camera hangs on a bracket on the
-#     post's side towards the table: 0.05 m beyond the edge, read to 0.04 m.
-#   * Across the table. The post stands halfway between the arms.
-# Not published and assumed: the point the camera looks at, and its field of
-# view.
+# documented: place and direction are the rig's own calibration of
+# `base_camera` against the right arm's base, the easy_handeye file that
+# RPent's tests load for it
+# (tests/unit_tests/robots/dual_franka/fixtures/third_to_right_base_calib_eye_on_base.yaml):
+# `pos_m` is its x, y and z, `optical_quat_xyzw` its qx, qy, qz and qw. The
+# camera stands halfway between the arms, 0.789 m above their bases, and looks
+# across the table, 25.1 degrees below the horizontal: at the height the
+# grippers meet at, not at the table top.
+#
+# The photos of the rig agree with that file when the table top lies 0.20 m
+# above the arms' bases (see [table]). `dual-franka.jpg` and
+# `dual-franka-vr.jpg` of RLinf's guide are taken from behind the arms; the
+# camera's housing is 134 px and 159 px long in them (90 mm, RealSense's page
+# of the D435), and its middle stands 885 px and 1039 px above the table's
+# near edge: 0.59 m above the table top, read to 0.03 m. In the eighth to the
+# thirteenth Pi0.5 sample the camera stood at that height above this scene's
+# table top, which is 0.12 m too high, and looked 59 degrees below the
+# horizontal at the middle of the work area.
+# Not published and assumed: the field of view.
 [cameras.fixed.base]
-pos_m = [0.27, 0.345, 0.91]
-look_at_m = [0.62, 0.40, 0.32]
+pos_m = [0.21805217194241686, 0.3410047286324316, 0.789199431837733]
+optical_quat_xyzw = [-0.5953705982581375, 0.5978248726823736, -0.36147425594911003, 0.39683199797658536]
 fovy_deg = 42.0
 depth = true
 

@@ -235,20 +235,37 @@ def test_camera_driver_is_the_class_rpent_reads_intrinsics_from(world):
         camera.disconnect()
 
 
-def test_base_camera_stands_where_the_photos_of_the_rig_show_it(world):
-    """The place of the `base` camera, read back from the scene the world compiled."""
-    directory, _ = world
-    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
-    x, y, z = model.camera("base").pos
-    table = CONFIG["table"]
-    # 0.59 m above the table top (RLinf's photos from behind the arms).
-    assert z - table["top_z_m"] == pytest.approx(0.59, abs=0.03)
-    # On the bracket of the post at the table's near edge, 0.05 m beyond it.
-    assert x - table["x_range_m"][0] == pytest.approx(0.05, abs=0.04)
+def test_base_camera_has_the_pose_of_the_rigs_calibration(world):
+    """The calibration the world writes for `base` is the rig's own.
+
+    RPent's tests load the rig's easy_handeye file of `base_camera`; the world
+    writes the same kind of file from the scene it compiled.
+    """
+    _, ready = world
+    rig = yaml.safe_load(
+        (
+            HERE.parent.parent / "tests/unit_tests/robots/dual_franka/fixtures"
+            "/third_to_right_base_calib_eye_on_base.yaml"
+        ).read_text()
+    )
+    sim = yaml.safe_load(Path(ready["cameras"]["base"]["calibration"]).read_text())
+    assert sim["parameters"]["robot_base_frame"] == rig["parameters"]["robot_base_frame"]
+    rig, sim = rig["transformation"], sim["transformation"]
+    for axis in "xyz":
+        assert sim[axis] == pytest.approx(rig[axis], abs=1e-4), axis
+
+    def rotation(tf):
+        return Rotation.from_quat([tf["qx"], tf["qy"], tf["qz"], tf["qw"]])
+
+    turn = (rotation(rig).inv() * rotation(sim)).magnitude()
+    assert math.degrees(turn) < 0.01
+    # The camera looks across the table, 25 degrees below the horizontal.
+    line_of_sight = rotation(sim).apply([0.0, 0.0, 1.0])
+    assert math.degrees(math.asin(-line_of_sight[2])) == pytest.approx(25.1, abs=0.1)
     # Halfway between the arms.
     arms = CONFIG["arms"]
     halfway = (arms["left_position_m"][1] + arms["right_position_m"][1]) / 2
-    assert y == pytest.approx(halfway, abs=0.02)
+    assert sim["y"] == pytest.approx(halfway, abs=0.02)
 
 
 def test_fisheye_map_is_equidistant():
@@ -370,9 +387,15 @@ def test_depth_and_calibration_locate_the_blue_plate(world, name):
     This is the chain RPent's perception uses: pixel and depth to a point in
     the camera's optical frame, and the easy_handeye transformation to
     `right_base`.
+
+    `base_camera` looks across the table, over the place the scene gives the
+    plate; for it the plate is put where it sees the table.
     """
     directory, ready = world
-    simlink.command(directory, "reset_objects")
+    if name == "base":
+        simlink.command(directory, "reset_objects", poses={"blue_plate": [0.80, 0.12, 0.0]})
+    else:
+        simlink.command(directory, "reset_objects")
     simlink.command(directory, "wait_objects_at_rest")
     plate = np.array(
         simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"]
@@ -394,6 +417,7 @@ def test_depth_and_calibration_locate_the_blue_plate(world, name):
         intrinsics = camera.get_color_intrinsics()
     finally:
         camera.disconnect()
+        simlink.command(directory, "reset_objects")
 
     # Where the middle of the plate's eating surface is in the picture. The
     # surface is the top of the plate's bottom, 4 mm above where it stands.

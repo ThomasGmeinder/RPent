@@ -810,13 +810,32 @@ def look_at_xyaxes(pos, target, up=(0.0, 0.0, 1.0)) -> np.ndarray:
     return np.concatenate([right, np.cross(right, forward)])
 
 
+def optical_frame_xyaxes(quat_xyzw) -> np.ndarray:
+    """MuJoCo camera axes (x to the right, y up) of a colour optical frame.
+
+    The quaternion (x, y, z, w) is the orientation easy_handeye stores for a
+    camera: x to the right of the picture, y down, z along the line of sight.
+    """
+    x, y, z, w = (float(v) for v in quat_xyzw)
+    norm = math.sqrt(x * x + y * y + z * z + w * w)
+    x, y, z, w = x / norm, y / norm, z / norm, w / norm
+    right = np.array([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)])
+    down = np.array([2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)])
+    return np.concatenate([right, -down])
+
+
 def add_fixed_camera(worldbody: ET.Element, name: str, spec: dict) -> None:
+    """A camera given by the point it looks at, or by its optical frame."""
+    if "optical_quat_xyzw" in spec:
+        xyaxes = optical_frame_xyaxes(spec["optical_quat_xyzw"])
+    else:
+        xyaxes = look_at_xyaxes(spec["pos_m"], spec["look_at_m"])
     ET.SubElement(
         worldbody,
         "camera",
         name=name,
         pos=_fmt(spec["pos_m"]),
-        xyaxes=_fmt(look_at_xyaxes(spec["pos_m"], spec["look_at_m"])),
+        xyaxes=_fmt(xyaxes),
         fovy=_fmt((spec["fovy_deg"],)),
     )
 
