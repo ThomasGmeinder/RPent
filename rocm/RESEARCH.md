@@ -101,11 +101,13 @@ as measured against the rig's own picture, Pi0.5 did not go to the plate
 
 ## Open questions
 
-- Does Pi0.5 stop wandering with the calibrated `base` camera, the whole
-  wrist picture, the table at 0.20 m and the tool point at the flange? No
-  sample has run with them ([L21](TESTING_LEDGER.md#l21),
-  [L24](TESTING_LEDGER.md#l24), [L26](TESTING_LEDGER.md#l26),
-  [L27](TESTING_LEDGER.md#l27)).
+- Which input did Pi0.5 follow in the fourteenth sample, the only one with
+  the calibrated `base` camera, the whole wrist picture, the table at 0.20 m
+  and the tool point at the flange? It left the plate and moved the left arm
+  into the cardboard box. No run has one of these as its only difference
+  ([L21](TESTING_LEDGER.md#l21), [L24](TESTING_LEDGER.md#l24),
+  [L26](TESTING_LEDGER.md#l26), [L27](TESTING_LEDGER.md#l27),
+  [L28](TESTING_LEDGER.md#l28)).
 - Why does the arm move at 0.105 m/s under Pi0.5 where the video shows
   0.20 m/s? The rate of RPent's loop on the rig is not published
   ([L23](TESTING_LEDGER.md#l23)).
