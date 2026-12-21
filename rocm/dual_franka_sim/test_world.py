@@ -417,21 +417,22 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     # The finger nearer the lens stands 0.04 m beside it. A renderer with
     # MuJoCo's default near plane cuts that finger open and shows the table
     # through it. The point looked at lies on the finger's outer link, 0.05 m
-    # from the tool's axis towards the lens and 0.08 m further along that axis
-    # than the lens.
+    # from the tool's axis on the lens's side of the line along which the
+    # fingers open (x of the gripper's base), and 0.08 m further along the
+    # tool's axis than the lens.
     camera_id = model.camera(name).id
     gripper = model.cam_bodyid[camera_id]
     lens = model.cam_pos[camera_id]
     on_finger = data.xpos[gripper] + data.xmat[gripper].reshape(3, 3) @ (
-        0.05 * lens[0] / math.hypot(lens[0], lens[1]),
-        0.05 * lens[1] / math.hypot(lens[0], lens[1]),
+        math.copysign(0.05, lens[0]),
+        0.0,
         lens[2] + 0.08,
     )
     col, row, angle = pixel(on_finger)
     assert 20 < angle < 33
     # The gripper is at the picture's left.
-    assert col < 250 and abs(row - 240) < 5
-    finger = frame[int(row) - 12 : int(row) + 13, int(col) - 12 : int(col) + 13]
+    assert col < 250 and abs(row - 240) < 40
+    finger = frame[int(row) - 10 : int(row) + 11, int(col) - 10 : int(col) + 11]
     assert finger.max() < 100, "the table shows where the nearer finger is"
     blue = (frame[..., 0] > frame[..., 2] + 40) & (frame[..., 0] > 150)
     # The middle of the plate's eating surface, 4 mm above where it stands.
@@ -536,9 +537,10 @@ def test_wrist_cameras_sit_beside_a_finger_and_look_along_the_tool_axis(world):
     """The wrist cameras are mounted as the photos of the rig's mount show.
 
     Read back from the compiled scene, in the frame of each gripper's mounting
-    face: the lens lies on the line along which the fingers open, 0.09 m from
-    the tool's axis and 0.03 m below the mounting face, on the side of the
-    hand-guiding grip of the arm's last link; it looks along the tool's axis;
+    face: the lens lies 17 degrees from the line along which the fingers open,
+    on the side of the middle of the hand-guiding grip of the arm's last link,
+    0.09 m from the tool's axis and 0.03 m below the mounting face; it looks
+    along the tool's axis;
     and the picture's width runs along the line to the gripper, which puts the
     gripper at the picture's left (world.toml names what of this is an
     estimate).
@@ -562,16 +564,20 @@ def test_wrist_cameras_sit_beside_a_finger_and_look_along_the_tool_axis(world):
         opening = (pads[1] - pads[0]) * (1, 1, 0)
         opening /= np.linalg.norm(opening)
         outwards = place * (1, 1, 0) / math.hypot(place[0], place[1])
-        assert abs(outwards @ opening) > math.cos(math.radians(1)), (name, "not beside a finger")
-        assert math.hypot(place[0], place[1]) == pytest.approx(0.09, abs=1e-6)
+        from_fingers = math.degrees(math.acos(abs(outwards @ opening)))
+        assert from_fingers == pytest.approx(17, abs=0.5), (name, "not beside a finger")
+        assert math.hypot(place[0], place[1]) == pytest.approx(0.09, abs=1e-4)
         assert place[2] == pytest.approx(0.03, abs=1e-6)
         assert -axes[:, 2] == pytest.approx((0, 0, 1), abs=1e-6), (name, "not along the tool axis")
-        assert axes[:, 0] == pytest.approx(outwards, abs=1e-6), (name, "the gripper is not at the left")
+        assert axes[:, 0] == pytest.approx(outwards, abs=1e-3), (name, "the gripper is not at the left")
         last_link = data.xmat[model.body(f"robot{index}_fr3_link7").id].reshape(3, 3)
         # The hand-guiding grip reaches from 0 to 90 degrees about the last
         # link's axis (its mesh); 45 degrees is its middle.
         grip = last_link @ (math.cos(math.pi / 4), math.sin(math.pi / 4), 0)
-        assert (frame @ outwards) @ grip > 0.5, (name, "not on the side of the hand-guiding grip")
+        # 17 degrees from the fingers' line towards the grip's middle is 28
+        # degrees from that middle; on the fingers' line it is 45 degrees.
+        from_grip = math.degrees(math.acos((frame @ outwards) @ grip))
+        assert from_grip == pytest.approx(28, abs=1), (name, "not towards the hand-guiding grip")
         # The module and its plate are drawn where the lens is: the module
         # reaches from the gripper's body, 0.035 m from the axis, outwards.
         boxes = [
@@ -585,7 +591,7 @@ def test_wrist_cameras_sit_beside_a_finger_and_look_along_the_tool_axis(world):
         centre = (data.geom_xpos[module] - data.xpos[gripper]) @ frame
         long_side = frame.T @ data.geom_xmat[module].reshape(3, 3)[:, 0]
         assert abs(long_side @ outwards) == pytest.approx(1, abs=1e-6)
-        assert centre @ outwards - model.geom_size[module][0] == pytest.approx(0.035, abs=1e-6)
+        assert centre @ outwards - model.geom_size[module][0] == pytest.approx(0.035, abs=1e-4)
         assert centre[2] + model.geom_size[module][2] < place[2]
 
 

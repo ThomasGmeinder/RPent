@@ -241,17 +241,23 @@ depth = true
 #     lies flat under it, its long side along the plate, its lens side towards
 #     the fingers: the lens looks along the tool's axis (`look_at_m` straight
 #     ahead of `pos_m`).
-#   * The module lies on the line along which the fingers open, beside one
-#     finger (x of this frame). In `dual-franka-deploy.jpg` and in
+#   * The module lies beside one finger, near the line along which the
+#     fingers open (x of this frame). In `dual-franka-deploy.jpg` and in
 #     `dual-franka-deploy-rlinf.jpg` the line of the module and the line
 #     through the two finger pads are 19 and 15 degrees apart once both are
 #     taken at right angles to the tool's axis; beside the gripper's flat
-#     face they would be 90 degrees apart.
+#     face they would be 90 degrees apart. The lens stands 17 degrees, their
+#     mean, from the fingers' line, on the side of the middle of the
+#     hand-guiding grip: in both photos the module's long side lies nearer
+#     the line through that middle (12.6 and 21.6 degrees from it) than the
+#     line at right angles to the flange's pin hole, along which the fingers
+#     open (35.2 and 30.4 degrees).
 #   * The module begins at the gripper's body, 0.035 m from the tool's axis,
 #     and is 0.11 m long (80 mm seen at about 43 degrees to the photo's
 #     plane, scaled by the gripper's body of 75 mm).
 #   * In `dual-franka-deploy-rlinf.jpg` the module of either arm is under the
-#     hand-guiding grip of the arm's last link, which is the side of -x here.
+#     hand-guiding grip of the arm's last link, which reaches from -x to +y
+#     here.
 # derived: the picture's width runs along the module's long side. Lumos's
 # product picture of this camera has its jaws open along the long side of the
 # camera's housing, and in Lumos's recording the jaws open along the picture's
@@ -261,20 +267,20 @@ depth = true
 # picture), 0.09 m from the tool's axis, and 0.03 m below the mounting face
 # (plate and module, read to 0.01 m). Which of the two sides of the picture
 # the gripper is at is not determined by any of these sources: `up_m`, the
-# direction of the picture's upper side, puts it at the left; [0, -1, 0] would
-# put it at the right.
+# direction of the picture's upper side, puts it at the left; the opposite
+# direction would put it at the right.
 [cameras.wrist.left_wrist]
-pos_m = [-0.09, 0.0, 0.03]
-look_at_m = [-0.09, 0.0, 0.22]
-up_m = [0.0, 1.0, 0.0]
+pos_m = [-0.0861, 0.0263, 0.03]
+look_at_m = [-0.0861, 0.0263, 0.22]
+up_m = [0.2924, 0.9563, 0.0]
 fisheye_field_deg = 172.52
 fisheye_diagonal_field_deg = 200.0
 depth = false
 
 [cameras.wrist.right_wrist]
-pos_m = [-0.09, 0.0, 0.03]
-look_at_m = [-0.09, 0.0, 0.22]
-up_m = [0.0, 1.0, 0.0]
+pos_m = [-0.0861, 0.0263, 0.03]
+look_at_m = [-0.0861, 0.0263, 0.22]
+up_m = [0.2924, 0.9563, 0.0]
 fisheye_field_deg = 172.52
 fisheye_diagonal_field_deg = 200.0
 depth = false
