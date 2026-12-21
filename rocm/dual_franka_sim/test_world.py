@@ -564,25 +564,138 @@ def test_plates_are_deep_plates_with_an_upright_rim(world):
         assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
 
 
-def test_blue_plate_lies_against_the_basket_as_in_the_video(world):
+def test_blue_plate_lies_off_the_corner_of_the_basket_as_in_the_video(world):
     """Where the blue plate lies before the grasp, read back from the compiled scene.
 
-    In the video of the demo (0.9 s) the plate lies against the basket's end
-    on the right arm's side, and the pink cup stands 0.13 m from its middle.
+    In the video of the demo (0.9 s) the plate lies off the basket's corner on
+    the side of the arms and of the right arm.
     """
     directory, _ = world
     model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
-    plate, basket, cup = (data.body(n).xpos[:2].copy() for n in ("blue_plate", "basket", "pink_cup"))
+    plate, basket = (data.body(n).xpos[:2].copy() for n in ("blue_plate", "basket"))
     # 0.16 m towards the arms and 0.26 m towards the right arm, read to 0.05 m.
     assert plate - basket == pytest.approx([-0.16, -0.26], abs=0.05)
-    assert np.linalg.norm(cup - plate) == pytest.approx(0.13, abs=0.03)
-    # The plate lies beside the basket, not under it.
-    yaw = math.radians(next(s for s in CONFIG["objects"] if s["name"] == "basket")["yaw_deg"])
-    offset = np.array([[math.cos(yaw), math.sin(yaw)], [-math.sin(yaw), math.cos(yaw)]]) @ (plate - basket)
-    outside = np.maximum(np.abs(offset) - [0.16, 0.12], 0.0)
-    assert 0.10 < np.linalg.norm(outside) < 0.13
+    # The plate lies beside the basket, not under it: its rim of 0.10 m ends
+    # 0.05 m from the basket's corner.
+    outside = np.maximum(np.abs(plate - basket) - _basket_half_sides(model, data), 0.0)
+    assert 0.12 < np.linalg.norm(outside) < 0.19
+
+
+def _footprint(model, data, name):
+    """The corners of a box-shaped object on the table, from the boxes that collide.
+
+    In the world, in the order (-x, -y), (-x, +y), (+x, +y), (+x, -y) of the
+    object's own frame.
+    """
+    body = model.body(name).id
+    half = np.zeros(2)
+    for g in range(model.ngeom):
+        if model.geom_bodyid[g] == body and model.geom_contype[g]:
+            turn = np.zeros(9)
+            mujoco.mju_quat2Mat(turn, model.geom_quat[g])
+            half = np.maximum(half, np.abs(model.geom_pos[g][:2]) + np.abs(turn.reshape(3, 3)[:2]) @ model.geom_size[g])
+    turn = data.xmat[body].reshape(3, 3)[:2, :2]
+    return np.array([data.xpos[body][:2] + turn @ (half * s) for s in ((-1, -1), (-1, 1), (1, 1), (1, -1))])
+
+
+def _basket_half_sides(model, data):
+    """Half the basket's extent along x and along y of the world."""
+    corners = _footprint(model, data, "basket")
+    return (corners.max(axis=0) - corners.min(axis=0)) / 2
+
+
+def test_basket_and_cups_stand_as_in_rpents_run_of_the_video(world):
+    """The basket's rim and the cups' places, read back from the compiled scene.
+
+    Measured in the picture the rig's D455 recorded in RPent's run
+    (real-world-demo01.mp4, 16 s) on the table's plane: the basket's rim gives
+    the picture's two vanishing points, the rim of the plate in the basket
+    (200 mm, 144 px) the scale. Corners and cups are read to 3 px, which moves
+    a place by 0.03 m; the basket's height, which is not measured, moves it by
+    0.02 m more.
+    """
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    basket = data.body("basket").xpos[:2].copy()
+    # The long sides run across the table, away from the arms: 0.289 m along
+    # x and 0.215 m along y, read to 0.03 m.
+    assert 2 * _basket_half_sides(model, data) == pytest.approx([0.289, 0.215], abs=0.03)
+    # Both cups stand on the basket's right arm's side, further from the arms
+    # than its middle.
+    for name, offset in (("pink_cup", (0.135, -0.255)), ("blue_cup", (0.224, -0.238))):
+        assert data.body(name).xpos[:2] - basket == pytest.approx(offset, abs=0.05), name
+
+
+def test_d455_shows_the_scene_where_the_rigs_picture_shows_it(world):
+    """The rig's own picture against the compiled scene and its `d455` camera.
+
+    Points of the picture the rig's D455 recorded in RPent's run
+    (real-world-demo01.mp4, 16 s; the picture fills x 188 to 1123 and y 236 to
+    937 of the frame) are read in pixels of the frame, to 3 px, and followed
+    through the compiled camera down to the table. The camera is fitted to the
+    basket's rim and the cups' feet; the box and the table's edges are not
+    part of the fit.
+    """
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    camera = data.camera("d455")
+    at, axes = camera.xpos, camera.xmat.reshape(3, 3)
+    focal = 240 / math.tan(math.radians(model.cam_fovy[camera.id]) / 2)
+    table = CONFIG["table"]
+
+    def on_table(frame_x, frame_y, above=0.0):
+        u, v = (frame_x - 188) * 480 / 701, (frame_y - 236) * 480 / 701
+        ray = axes @ [(u - 320) / focal, -(v - 240) / focal, -1.0]
+        return (at + ray * (table["top_z_m"] + above - at[2]) / ray[2])[:2]
+
+    # The basket's rim, 0.10 m above the table: the corner on the left of the
+    # picture, the far one, the one on the right and the near one.
+    read = ((625, 615), (723, 585), (883, 642), (790, 689))
+    for corner, pixel in zip(_footprint(model, data, "basket"), read):
+        assert on_table(*pixel, above=0.10) == pytest.approx(corner, abs=0.02), pixel
+    # The feet of the cups.
+    for name, pixel in (("pink_cup", (692.5, 809)), ("blue_cup", (768, 844))):
+        assert on_table(*pixel) == pytest.approx(data.body(name).xpos[:2], abs=0.02), name
+    # The left arm, which RPent's configuration places 0.69 m from the right
+    # arm: the middle of its column at the height of its first joint. This
+    # ties the basket's place to the arms.
+    joint = data.body("robot0_fr3_link1").xpos
+    assert on_table(556, 570, above=joint[2] - table["top_z_m"]) == pytest.approx(joint[:2], abs=0.05)
+    # The cardboard box: its lower left corner and its lower corner nearest
+    # the camera.
+    box = _footprint(model, data, "cardboard_box")
+    assert on_table(850, 598) == pytest.approx(box[0], abs=0.05)
+    assert on_table(972, 623) == pytest.approx(box[3], abs=0.05)
+    # The side between them is 0.226 m long in the picture, read to 0.03 m.
+    assert np.linalg.norm(box[3] - box[0]) == pytest.approx(np.linalg.norm(on_table(972, 623) - on_table(850, 598)), abs=0.03)
+    # The box is 0.10 m high: its upper corner nearest the camera stands over
+    # the lower one.
+    assert on_table(977, 572, above=0.10) == pytest.approx(box[3], abs=0.05)
+    # The table's end on the left arm's side, and its edge away from the arms.
+    for pixel in ((800, 535), (900, 557), (1000, 580), (1100, 602)):
+        assert on_table(*pixel)[1] == pytest.approx(table["y_range_m"][1], abs=0.05), pixel
+    for pixel in ((1107, 607), (1075, 650), (1040, 700), (990, 760), (960, 810), (940, 850)):
+        assert on_table(*pixel)[0] == pytest.approx(table["x_range_m"][1], abs=0.06), pixel
+
+
+def test_cups_have_the_size_the_rigs_camera_recorded(world):
+    # In the same picture the cups are 67 and 66 mm across the rim, 90 and
+    # 91 mm high and 42 and 47 mm across the foot, read to 5 mm.
+    directory, _ = world
+    root = ET.parse(directory / "scene.xml").getroot()
+    for spec in (s for s in CONFIG["objects"] if s["kind"] == "cup"):
+        mesh = root.find(f".//asset/mesh[@name='{spec['name']}']")
+        vertices = np.array(mesh.get("vertex").split(), dtype=float).reshape(-1, 3)
+        radius, z = np.hypot(vertices[:, 0], vertices[:, 1]), vertices[:, 2]
+        assert 2 * radius.max() == pytest.approx(0.0665, abs=0.005), spec["name"]
+        assert z.max() == pytest.approx(0.0905, abs=0.005), spec["name"]
+        assert 2 * radius[z < 1e-6].max() == pytest.approx(0.0445, abs=0.005), spec["name"]
 
 
 def test_objects_weigh_what_their_kind_states(world):

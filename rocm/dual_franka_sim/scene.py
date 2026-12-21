@@ -545,8 +545,15 @@ def _open_box(
 
 
 def _wire_basket(body: ET.Element, spec: dict) -> None:
-    """A metal wire basket: a tray that collides, drawn as wires."""
-    half_x, half_y, height = 0.16, 0.12, 0.10
+    """A metal wire basket: a tray that collides, drawn as wires.
+
+    measured: the basket's rim in two pictures of the demo video
+    (real-world-demo01.mp4), on the plane of the rim, with a plate's rim of
+    200 mm as the scale: 0.289 m by 0.215 m in the picture the rig's D455
+    recorded (16 s), 0.275 m by 0.200 m in the filmed frame at 0.9 s, read to
+    0.03 m. Its height is not measured and assumed.
+    """
+    half_x, half_y, height = 0.145, 0.108, 0.10
     _open_box(
         body,
         half_x=half_x,
@@ -582,10 +589,13 @@ def _wire_basket(body: ET.Element, spec: dict) -> None:
 
 
 def _cardboard_box(body: ET.Element, asset: ET.Element, spec: dict) -> None:
+    # measured: the side of the box that the rig's D455 recorded
+    # (real-world-demo01.mp4, 16 s) is 0.226 m long on the table, read to
+    # 0.03 m, and 0.10 m high. The other side is not seen and assumed equal.
     _open_box(
         body,
-        half_x=0.15,
-        half_y=0.15,
+        half_x=0.113,
+        half_y=0.113,
         height=0.10,
         wall=0.005,
         rgba_out=_rgba(spec.get("color", (0.07, 0.07, 0.08))),
@@ -618,8 +628,12 @@ _OBJECT_KINDS = {
     "bowl": lambda body, asset, spec: _dish(
         body, asset, spec, foot_r=0.035, rim_r=0.070, height=0.050, mass=0.10
     ),
+    # measured: the two cups in the picture the rig's D455 recorded
+    # (real-world-demo01.mp4, 16 s), on the table's plane, with the rim of the
+    # plate in the basket (200 mm, 144 px) as the scale: 67 and 66 mm across
+    # the rim, 90 and 91 mm high, 42 and 47 mm across the foot, read to 5 mm.
     "cup": lambda body, asset, spec: _dish(
-        body, asset, spec, foot_r=0.028, rim_r=0.038, height=0.085, mass=0.06
+        body, asset, spec, foot_r=0.022, rim_r=0.0335, height=0.090, mass=0.06
     ),
     "basket": lambda body, asset, spec: _wire_basket(body, spec),
     "cardboard_box": _cardboard_box,

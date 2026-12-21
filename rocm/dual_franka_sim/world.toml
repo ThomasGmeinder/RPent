@@ -65,7 +65,12 @@ tcp_offset_m = 0.155
 # 0.01 m; the photos of the rig show the top 0.33 m above the bases, read to
 # 0.05 m.
 top_z_m = 0.32
-x_range_m = [0.22, 1.05]
+# measured: in the picture the rig's D455 recorded (real-world-demo01.mp4,
+# 16 s) the table's edge away from the arms lies 0.26 m to 0.35 m from the
+# basket's middle and its end on the left arm's side 0.74 m to 0.78 m, read
+# through the fitted `d455` camera. Not measured and assumed: the edge on the
+# arms' side and the end on the right arm's side.
+x_range_m = [0.22, 0.93]
 y_range_m = [-0.45, 1.40]
 color = [0.66, 0.64, 0.46]
 # The table's wood, a path relative to this file: the grain of the table in the
@@ -138,14 +143,22 @@ look_at_m = [0.62, 0.40, 0.32]
 fovy_deg = 42.0
 depth = true
 
-# The RealSense D455. In the picture it recorded in the video of the demo it
-# stands at the end of the table on the right arm's side and looks along the
-# table: the right arm is near and on the left, the left arm and the
-# cardboard box are behind the basket.
+# The RealSense D455. In the picture it recorded in the video of the demo
+# (real-world-demo01.mp4, 16 s) it stands beyond the table's edge away from
+# the arms, on the right arm's side of the basket, and looks across the table
+# at the left arm: the right arm is near and on the left, the left arm and
+# the cardboard box are behind the basket.
+#
+# fitted: place, direction and field are the ones with which this camera
+# shows the four corners of the basket's rim and the feet of the two cups
+# where that picture shows them, to 4 px of its 640 x 480; readings moved by
+# 2 px move the place by 0.04 m and the field by 3.5 degrees. The rig's
+# picture is turned by about 3 degrees about the line of sight, which this
+# camera is not.
 [cameras.fixed.d455]
-pos_m = [1.20, -0.45, 0.97]
-look_at_m = [0.50, 0.55, 0.32]
-fovy_deg = 58.0
+pos_m = [1.183, -0.092, 0.806]
+look_at_m = [0.199, 0.829, 0.32]
+fovy_deg = 54.0
 depth = true
 
 # The wrist cameras, in the frame of the gripper's mounting face (z along the
@@ -171,19 +184,34 @@ fisheye_field_deg = 172.52
 depth = false
 
 # The scene of the demo "Sorting Dishes After a Goal Change": the wire basket
-# between the arms, the blue plate and the cups beside it on the right arm's
-# side, and the cardboard box on the +y side of the basket. The colours are
+# between the arms, the blue plate off its corner on the side of the arms and
+# of the right arm, the two cups on its right arm's side further from the
+# arms, and the cardboard box on the +y side of the basket. The colours are
 # the ones the rig's D455 recorded.
+#
+# Places are measured in two pictures of the video of the demo
+# (real-world-demo01.mp4), from the basket's middle and along the basket's
+# sides: the basket's rim gives the picture's two vanishing points, and a
+# plate's rim of 200 mm gives the scale. The basket's own place on the table
+# is not measured and assumed.
 [[objects]]
 name = "basket"
 kind = "basket"
 pos_m = [0.62, 0.62]
-yaw_deg = 90.0
+# measured: in the picture the rig's D455 recorded in RPent's run (16 s) the
+# basket's long sides run across the table, away from the arms (along x).
+yaw_deg = 0.0
 
 [[objects]]
 name = "cardboard_box"
 kind = "cardboard_box"
-pos_m = [0.52, 1.08]
+# measured in the picture the rig's D455 recorded in RPent's run (16 s),
+# through the fitted `d455` camera: the box's lower corner nearest the camera
+# lies 0.114 m further from the arms than the basket's middle and 0.495 m
+# towards the left arm, and the side that ends there is turned 12.5 degrees
+# against the basket's long sides; read to 0.05 m and 5 degrees.
+pos_m = [0.599, 1.201]
+yaw_deg = 12.5
 # outside: the box as the rig's D455 recorded it; inside it is white
 color = [0.15, 0.27, 0.29]
 
@@ -191,19 +219,19 @@ color = [0.15, 0.27, 0.29]
 name = "green_bowl"
 kind = "bowl"
 color = [0.62, 0.78, 0.60]
-pos_m = [0.52, 1.08]
+pos_m = [0.599, 1.201]
 z_above_table_m = 0.006
 
 [[objects]]
 name = "blue_plate"
 kind = "plate"
 color = [0.40, 0.63, 0.86]
-# measured in the video of the demo (real-world-demo01.mp4, 0.9 s, before
-# Pi0.5 grasps the plate): the plate lies against the basket's end on the
-# right arm's side, under the basket's handle, and the pink cup stands 0.13 m
-# from its middle. On the table that is 0.31 m from the basket's middle,
-# 0.16 m towards the arms and 0.26 m towards the right arm, read to 0.05 m;
-# the plate's rim (154 px across) is the scale.
+# measured in the filmed frame at 0.9 s, before Pi0.5 grasps the plate: the
+# plate lies off the basket's corner, under the basket's handle. On the table
+# that is 0.31 m from the basket's middle, 0.16 m towards the arms and 0.26 m
+# towards the right arm, read to 0.05 m; the plate's rim (154 px across) is
+# the scale. The plan of the same frame from its vanishing points gives
+# 0.19 m and 0.25 m.
 pos_m = [0.46, 0.36]
 
 [[objects]]
@@ -217,10 +245,16 @@ z_above_table_m = 0.006
 name = "pink_cup"
 kind = "cup"
 color = [0.79, 0.52, 0.56]
-pos_m = [0.60, 0.36]
+# measured in the picture the rig's D455 recorded in RPent's run (16 s): the
+# cup's foot stands 0.135 m further from the arms than the basket's middle
+# and 0.255 m towards the right arm, read to 0.05 m. The filmed frame at
+# 5.0 s shows both cups on that side of the basket.
+pos_m = [0.755, 0.365]
 
 [[objects]]
 name = "blue_cup"
 kind = "cup"
 color = [0.32, 0.53, 0.75]
-pos_m = [0.66, 0.27]
+# measured in the same picture: 0.224 m further from the arms than the
+# basket's middle and 0.238 m towards the right arm, read to 0.05 m.
+pos_m = [0.844, 0.382]
