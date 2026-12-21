@@ -628,8 +628,23 @@ _OBJECT_KINDS = {
         outline=((0.0020, 0.0070), (0.0040, 0.0115), (0.0120, 0.0205), (0.0215, 0.0265)),
         wall=0.0025,
     ),
+    # measured: the bowl under the green plate in the basket, in the video's
+    # frame at 5.5 s, with that plate's rim (179 px, 200 mm) as the scale.
+    # The bowl is 103 px across where it comes out under the plate, 115 mm,
+    # read to 6 mm, and 50 mm high, read to 4 mm; its rim is behind the
+    # plate. `outline` is the round wall whose outline lies on the bowl's,
+    # read to 2 px, 2.2 mm. The bowl in the cardboard box at 27 s is 104 to
+    # 115 mm across, against the blue plate that lies on it at 32.5 s.
     "bowl": lambda body, asset, spec: _dish(
-        body, asset, spec, foot_r=0.035, rim_r=0.070, height=0.050, mass=0.10
+        body,
+        asset,
+        spec,
+        foot_r=0.026,
+        rim_r=0.0575,
+        height=0.050,
+        mass=0.10,
+        outline=((0.0012, 0.0086), (0.0048, 0.0236), (0.0150, 0.0374), (0.0259, 0.0460)),
+        wall=0.003,
     ),
     # measured: the two cups in the picture the rig's D455 recorded
     # (real-world-demo01.mp4, 16 s), on the table's plane, with the rim of the

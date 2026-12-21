@@ -444,7 +444,9 @@ def test_objects_stay_where_the_scene_puts_them(world):
     for spec in CONFIG["objects"]:
         position = objects[spec["name"]]["position"]
         assert position[:2] == pytest.approx(spec["pos_m"], abs=0.01), spec["name"]
-        assert table - 0.002 < position[2] < table + 0.03, spec["name"]
+        # An object that lies on another one starts and stays that much higher.
+        above = spec.get("z_above_table_m", 0.0)
+        assert table + above - 0.008 < position[2] < table + above + 0.03, spec["name"]
 
 
 # Stands for an RPent command: it disturbs the scene, asks the operator the
@@ -576,6 +578,68 @@ def test_plates_have_the_round_wall_of_the_plates_in_the_video(world):
         # The wall is thin: at the rim, no more than 3 mm from inside to outside.
         at_rim = radius[z > height - 1e-6]
         assert 0.001 < at_rim.max() - at_rim.min() <= 0.003, spec["name"]
+
+
+def test_bowls_have_the_size_and_the_round_wall_of_the_bowl_in_the_video(world):
+    # The bowl under the green plate in the basket, in the demo video's frame
+    # at 5.5 s, with that plate's rim (179 px, 200 mm) as the scale: 115 mm
+    # across where it comes out under the plate, read to 6 mm, and 50 mm
+    # high, read to 4 mm. A bowl of 140 mm with a straight wall, as the
+    # bowls were before, fails the width and the wall.
+    directory, _ = world
+    root = ET.parse(directory / "scene.xml").getroot()
+    bowls = [s for s in CONFIG["objects"] if s["kind"] == "bowl"]
+    assert bowls
+    for spec in bowls:
+        mesh = root.find(f".//asset/mesh[@name='{spec['name']}']")
+        vertices = np.array(mesh.get("vertex").split(), dtype=float).reshape(-1, 3)
+        radius, z = np.hypot(vertices[:, 0], vertices[:, 1]), vertices[:, 2]
+        height, rim = z.max(), radius.max()
+        assert 2 * rim == pytest.approx(0.115, abs=0.006), spec["name"]
+        assert height == pytest.approx(0.050, abs=0.004), spec["name"]
+        # The outer surface at four depths below the rim, read to 2 px,
+        # 2.2 mm, on the outline drawn over the frame. A straight wall from
+        # the rim to a foot of half the rim is 3.7 mm and 8.8 mm further
+        # inside at the first two depths.
+        points = np.unique(np.column_stack([radius, z]).round(5), axis=0)
+        outer = np.array(
+            [
+                p
+                for p in points
+                if not np.any(
+                    (points[:, 0] >= p[0]) & (points[:, 1] <= p[1]) & np.any(points != p, axis=1)
+                )
+            ]
+        )
+        outer = outer[np.argsort(outer[:, 1])]
+        for below, inside in ((0.0086, 0.0012), (0.0236, 0.0048), (0.0374, 0.0150), (0.0460, 0.0259)):
+            at = np.interp(height - below, outer[:, 1], outer[:, 0])
+            assert rim - at == pytest.approx(inside, abs=0.0025), (spec["name"], below)
+
+
+def test_green_plate_lies_on_the_bowl_in_the_basket(world):
+    """The basket holds a bowl with the green plate on it, as in RPent's run.
+
+    In the filmed frame of RPent's run at 5.5 s a grey-blue bowl stands in
+    the basket and the green plate lies on its rim; the rig's D455 shows the
+    bowl under the plate at 16 s. The plate's bottom is then one bowl's
+    height, 50 mm, above the basket's floor.
+    """
+    directory, _ = world
+    simlink.command(directory, "reset_objects")
+    simlink.command(directory, "wait_objects_at_rest")
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    _, qpos = renderer.read_state(np.memmap(directory / "state.bin", dtype=np.uint8, mode="r"))
+    data.qpos[:] = qpos
+    mujoco.mj_forward(model, data)
+    basket, bowl, plate = (data.body(n) for n in ("basket", "blue_bowl", "green_plate"))
+    inside = np.abs(bowl.xpos[:2] - basket.xpos[:2]) < _basket_half_sides(model, data)
+    assert inside.all(), "the bowl does not stand in the basket"
+    assert np.linalg.norm(plate.xpos[:2] - bowl.xpos[:2]) < 0.01
+    assert plate.xpos[2] - bowl.xpos[2] == pytest.approx(0.050, abs=0.004)
+    # The plate lies on the bowl's rim, level to 3 degrees.
+    assert math.degrees(math.acos(plate.xmat.reshape(3, 3)[2, 2])) < 3.0
 
 
 def test_blue_plate_lies_off_the_corner_of_the_basket_as_in_the_video(world):

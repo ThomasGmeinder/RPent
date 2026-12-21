@@ -215,6 +215,9 @@ yaw_deg = 12.5
 # outside: the box as the rig's D455 recorded it; inside it is white
 color = [0.15, 0.27, 0.29]
 
+# measured: in the filmed frame of RPent's run at 27 s a green bowl stands in
+# the cardboard box, before the left arm lowers the blue plate onto it. Where
+# in the box it stands is not measured and assumed: in its middle.
 [[objects]]
 name = "green_bowl"
 kind = "bowl"
@@ -234,12 +237,28 @@ color = [0.40, 0.63, 0.86]
 # 0.19 m and 0.25 m.
 pos_m = [0.46, 0.36]
 
+# measured: in the filmed frame of RPent's run at 5.5 s a grey-blue bowl
+# stands in the basket and the green plate lies on it; the rig's D455 shows
+# the bowl under the plate at 16 s. Where in the basket the bowl stands is
+# not measured and assumed: in its middle. The colour is an estimate: the
+# frame shows the bowl greyer than the blue cup.
+[[objects]]
+name = "blue_bowl"
+kind = "bowl"
+color = [0.38, 0.52, 0.66]
+pos_m = [0.62, 0.62]
+z_above_table_m = 0.006
+
+# The green plate lies on the bowl (see above): it starts just above the
+# bowl's rim, 50 mm above the basket's floor. The filmed frame at 5.5 s shows
+# the foil cup of an egg tart in this plate; the rig's D455 picture at 16 s
+# shows the plate empty, and the scene follows the rig's picture.
 [[objects]]
 name = "green_plate"
 kind = "plate"
 color = [0.66, 0.91, 0.94]
 pos_m = [0.62, 0.62]
-z_above_table_m = 0.006
+z_above_table_m = 0.058
 
 [[objects]]
 name = "pink_cup"
