@@ -840,11 +840,24 @@ def add_fixed_camera(worldbody: ET.Element, name: str, spec: dict) -> None:
     )
 
 
+# The camera module on the rig's wrists (length along its plate, width,
+# thickness), and the half width of the plate that carries it, which is the
+# radius of the gripper's body.
+WRIST_MODULE_M = (0.11, 0.045, 0.025)
+WRIST_PLATE_INNER_M = 0.0375
+# The lens stands out of the module's face by this much, so that the rays of
+# the fisheye that point behind the lens meet that face from outside.
+WRIST_LENS_M = 0.002
+
+
 def add_wrist_camera(gripper_body: ET.Element, name: str, spec: dict) -> None:
-    """A camera on the gripper's base, with a small housing to be seen.
+    """A camera on the gripper's base, with its module and its plate to be seen.
 
     A fisheye camera gets the field of view of the square pinhole pictures
-    that renderer.py warps into the fisheye picture.
+    that renderer.py warps into the fisheye picture. The module is the black
+    box of the rig's photos, 0.11 m long, with the lens in the middle of its
+    side towards the fingers; the white plate that carries it reaches from the
+    flange to the module's outer end (world.toml gives the photos).
     """
     pos = spec["pos_m"]
     fovy = renderer.FISHEYE_FACE_FOVY_DEG if "fisheye_field_deg" in spec else spec["fovy_deg"]
@@ -853,15 +866,30 @@ def add_wrist_camera(gripper_body: ET.Element, name: str, spec: dict) -> None:
         "camera",
         name=name,
         pos=_fmt(pos),
-        xyaxes=_fmt(look_at_xyaxes(pos, spec["look_at_m"], up=spec.get("up", (0, -1, 0)))),
+        xyaxes=_fmt(look_at_xyaxes(pos, spec["look_at_m"], up=spec["up_m"])),
         fovy=_fmt((fovy,)),
     )
+    outwards = np.array([pos[0], pos[1], 0.0]) / math.hypot(pos[0], pos[1])
+    quat = yaw_quat(math.atan2(outwards[1], outwards[0]))
     _geom(
         gripper_body,
         type="box",
-        size="0.03 0.012 0.015",
-        pos=_fmt((pos[0], pos[1], pos[2] - 0.02)),
+        size=_fmt((WRIST_MODULE_M[0] / 2, WRIST_MODULE_M[1] / 2, WRIST_MODULE_M[2] / 2)),
+        pos=_fmt((pos[0], pos[1], pos[2] - WRIST_LENS_M - WRIST_MODULE_M[2] / 2)),
+        quat=_fmt(quat),
         rgba="0.1 0.1 0.1 1",
+        **_VISUAL,
+    )
+    reach = math.hypot(pos[0], pos[1]) + WRIST_MODULE_M[0] / 2
+    middle = outwards * (reach - WRIST_PLATE_INNER_M) / 2
+    plate_m = pos[2] - WRIST_LENS_M - WRIST_MODULE_M[2]
+    _geom(
+        gripper_body,
+        type="box",
+        size=_fmt(((reach + WRIST_PLATE_INNER_M) / 2, WRIST_PLATE_INNER_M, plate_m / 2)),
+        pos=_fmt((middle[0], middle[1], plate_m / 2)),
+        quat=_fmt(quat),
+        rgba="0.92 0.92 0.9 1",
         **_VISUAL,
     )
 

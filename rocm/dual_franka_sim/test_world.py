@@ -380,8 +380,8 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     """
     directory, _ = world
     # The plate is put where the camera sees all of it, far from its axis,
-    # beside its own gripper.
-    place = {"left_wrist": [0.56, 0.10, 0.0], "right_wrist": [0.46, 0.44, 0.0]}[name]
+    # clear of its own gripper.
+    place = {"left_wrist": [0.52, 0.38, 0.0], "right_wrist": [0.40, -0.30, 0.0]}[name]
     simlink.command(directory, "reset_objects", poses={"blue_plate": place})
     simlink.command(directory, "wait_objects_at_rest")
     plate = simlink.command(directory, "object_poses")["objects"]["blue_plate"]["position"]
@@ -414,16 +414,25 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     assert not frame[outside].any()
     for strip in (frame[200:280, :6], frame[200:280, -6:], frame[:6, 280:360], frame[-6:, 280:360]):
         assert strip.any(), "the picture does not reach an edge of the frame"
-    # The gripper's body stands between the lens and the tool's axis, 40 mm
-    # from the lens. A renderer with MuJoCo's default near plane cuts the
-    # body open and shows the table through it.
+    # The finger nearer the lens stands 0.04 m beside it. A renderer with
+    # MuJoCo's default near plane cuts that finger open and shows the table
+    # through it. The point looked at lies on the finger's outer link, 0.05 m
+    # from the tool's axis towards the lens and 0.08 m further along that axis
+    # than the lens.
     camera_id = model.camera(name).id
     gripper = model.cam_bodyid[camera_id]
-    on_axis = data.xpos[gripper] + data.xmat[gripper].reshape(3, 3) @ (0, 0, model.cam_pos[camera_id][2])
-    col, row, angle = pixel(on_axis)
-    assert 60 < angle < 80
-    towards_axis = frame[int(row) - 25 : int(row) + 26, int(col) - 40 : int(col) + 41]
-    assert towards_axis.max() < 100, "the table shows where the gripper's body is"
+    lens = model.cam_pos[camera_id]
+    on_finger = data.xpos[gripper] + data.xmat[gripper].reshape(3, 3) @ (
+        0.05 * lens[0] / math.hypot(lens[0], lens[1]),
+        0.05 * lens[1] / math.hypot(lens[0], lens[1]),
+        lens[2] + 0.08,
+    )
+    col, row, angle = pixel(on_finger)
+    assert 20 < angle < 33
+    # The gripper is at the picture's left.
+    assert col < 250 and abs(row - 240) < 5
+    finger = frame[int(row) - 12 : int(row) + 13, int(col) - 12 : int(col) + 13]
+    assert finger.max() < 100, "the table shows where the nearer finger is"
     blue = (frame[..., 0] > frame[..., 2] + 40) & (frame[..., 0] > 150)
     # The middle of the plate's eating surface, 4 mm above where it stands.
     col, row, angle = pixel(np.array(plate) + (0, 0, 0.004))
@@ -460,6 +469,124 @@ def test_wrist_camera_delivers_the_picture_of_the_lumos_fisheye(world, name):
     assert "kannala_brandt4" in intrinsics["distortion_model"]
     simlink.command(directory, "reset_objects")
     simlink.command(directory, "wait_objects_at_rest")
+
+
+def _pin_hole(model, data, body, meshes, top_m=None):
+    """The 6 mm hole for a dowel pin on the 50 mm circle of a flange: its place in the world.
+
+    The hole is searched in the vertices of the body's meshes, in steps of 5
+    degrees about the body's z axis; the four bolt holes of ISO 9409-1-50-4-M6
+    stand at 45, 135, -135 and -45 degrees and are left out. `top_m` keeps the
+    vertices within that distance of the body's highest one.
+    """
+    frame, origin = data.xmat[body].reshape(3, 3), data.xpos[body]
+    vertices = []
+    for geom in range(model.ngeom):
+        mesh = model.geom_dataid[geom]
+        if model.geom_bodyid[geom] != body or mesh < 0 or model.mesh(mesh).name not in meshes:
+            continue
+        local = model.mesh_vert[model.mesh_vertadr[mesh] : model.mesh_vertadr[mesh] + model.mesh_vertnum[mesh]]
+        in_world = local @ data.geom_xmat[geom].reshape(3, 3).T + data.geom_xpos[geom]
+        vertices.append((in_world - origin) @ frame)
+    vertices = np.concatenate(vertices)
+    if top_m is not None:
+        vertices = vertices[vertices[:, 2] > vertices[:, 2].max() - top_m]
+    found = []
+    for azimuth in range(-180, 180, 5):
+        if azimuth % 90 == 45:
+            continue
+        centre = 0.025 * np.array([math.cos(math.radians(azimuth)), math.sin(math.radians(azimuth))])
+        distance = np.hypot(vertices[:, 0] - centre[0], vertices[:, 1] - centre[1])
+        wall = distance[(distance > 0.001) & (distance < 0.0045)]
+        if len(wall) >= 100 and np.mean(np.abs(wall - 0.003) < 0.0002) > 0.9:
+            found.append(azimuth)
+    assert len(found) == 1, found
+    angle = math.radians(found[0])
+    return found[0], origin + frame @ (0.025 * math.cos(angle), 0.025 * math.sin(angle), 0.0)
+
+
+def test_gripper_is_turned_so_that_the_dowel_pin_fits(world):
+    """The Robotiq's coupling sits on the flange as its dowel pin allows.
+
+    Robotiq's manual: "Secure the gripper coupling on the robot wrist, and use
+    the coupling dowel pin to align parts." The hole for that pin in the
+    flange of the arm's last link and the one in the coupling are read from
+    the meshes of the compiled scene; across the tool's axis they lie within
+    1 mm of each other.
+    """
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for index in (0, 1):
+        last_link = model.body(f"robot{index}_fr3_link7").id
+        in_flange, flange_pin = _pin_hole(
+            model, data, last_link, {"link7_0", "link7_1", "link7_2", "link7_3"}, top_m=0.02
+        )
+        in_coupling, coupling_pin = _pin_hole(
+            model, data, model.body(f"robot{index}_2f85_base").id, {"2f85_base_coupling"}
+        )
+        # About the link's axis, and from the line along which the fingers open.
+        assert (in_flange, in_coupling) == (0, 90)
+        apart = (coupling_pin - flange_pin) @ data.xmat[last_link].reshape(3, 3)
+        assert math.hypot(apart[0], apart[1]) < 0.001, (index, apart)
+
+
+def test_wrist_cameras_sit_beside_a_finger_and_look_along_the_tool_axis(world):
+    """The wrist cameras are mounted as the photos of the rig's mount show.
+
+    Read back from the compiled scene, in the frame of each gripper's mounting
+    face: the lens lies on the line along which the fingers open, 0.09 m from
+    the tool's axis and 0.03 m below the mounting face, on the side of the
+    hand-guiding grip of the arm's last link; it looks along the tool's axis;
+    and the picture's width runs along the line to the gripper, which puts the
+    gripper at the picture's left (world.toml names what of this is an
+    estimate).
+    """
+    directory, _ = world
+    model = mujoco.MjModel.from_xml_path(str(directory / "scene.xml"))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for index, name in enumerate(("left_wrist", "right_wrist")):
+        camera = model.camera(name).id
+        gripper = model.cam_bodyid[camera]
+        assert model.body(gripper).name == f"robot{index}_2f85_base"
+        frame = data.xmat[gripper].reshape(3, 3)
+        place = (data.cam_xpos[camera] - data.xpos[gripper]) @ frame
+        # Columns: the picture's right, its upper side, against the line of sight.
+        axes = frame.T @ data.cam_xmat[camera].reshape(3, 3)
+        pads = [
+            (data.geom(f"robot{index}_2f85_{side}_pad1").xpos - data.xpos[gripper]) @ frame
+            for side in ("left", "right")
+        ]
+        opening = (pads[1] - pads[0]) * (1, 1, 0)
+        opening /= np.linalg.norm(opening)
+        outwards = place * (1, 1, 0) / math.hypot(place[0], place[1])
+        assert abs(outwards @ opening) > math.cos(math.radians(1)), (name, "not beside a finger")
+        assert math.hypot(place[0], place[1]) == pytest.approx(0.09, abs=1e-6)
+        assert place[2] == pytest.approx(0.03, abs=1e-6)
+        assert -axes[:, 2] == pytest.approx((0, 0, 1), abs=1e-6), (name, "not along the tool axis")
+        assert axes[:, 0] == pytest.approx(outwards, abs=1e-6), (name, "the gripper is not at the left")
+        last_link = data.xmat[model.body(f"robot{index}_fr3_link7").id].reshape(3, 3)
+        # The hand-guiding grip reaches from 0 to 90 degrees about the last
+        # link's axis (its mesh); 45 degrees is its middle.
+        grip = last_link @ (math.cos(math.pi / 4), math.sin(math.pi / 4), 0)
+        assert (frame @ outwards) @ grip > 0.5, (name, "not on the side of the hand-guiding grip")
+        # The module and its plate are drawn where the lens is: the module
+        # reaches from the gripper's body, 0.035 m from the axis, outwards.
+        boxes = [
+            g
+            for g in range(model.ngeom)
+            if model.geom_bodyid[g] == gripper
+            and model.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX
+            and model.geom_contype[g] == 0
+        ]
+        module = min(boxes, key=lambda g: model.geom_rgba[g][:3].sum())
+        centre = (data.geom_xpos[module] - data.xpos[gripper]) @ frame
+        long_side = frame.T @ data.geom_xmat[module].reshape(3, 3)[:, 0]
+        assert abs(long_side @ outwards) == pytest.approx(1, abs=1e-6)
+        assert centre @ outwards - model.geom_size[module][0] == pytest.approx(0.035, abs=1e-6)
+        assert centre[2] + model.geom_size[module][2] < place[2]
 
 
 def test_fisheye_camera_has_no_depth():

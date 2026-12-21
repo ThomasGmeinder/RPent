@@ -178,8 +178,8 @@ def main() -> int:
             width, height, spec["fisheye_field_deg"], spec["fisheye_diagonal_field_deg"]
         )
         model.vis.global_.offwidth = model.vis.global_.offheight = FISHEYE_FACE_PX
-        # The gripper's body is 40 mm beside the lens; MuJoCo's default near
-        # plane (1 % of the model's extent, 47 mm here) would cut it away.
+        # The finger nearer the lens is 40 mm beside it; MuJoCo's default near
+        # plane (1 % of the model's extent, 44 mm here) would cut it open.
         model.vis.map.znear = FISHEYE_NEAR_M / model.stat.extent
         renderer = mujoco.Renderer(model, FISHEYE_FACE_PX, FISHEYE_FACE_PX)
     else:
