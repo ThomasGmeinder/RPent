@@ -830,14 +830,18 @@ def test_right_gripper_on_the_table_reports_the_lowest_height_pi05_was_trained_o
         arm.reset_joint(CONFIG["arms"]["right_reset_q"])
 
 
-def test_right_gripper_holds_the_lifted_plate_level_as_in_the_video(world, arms):
+def test_pads_along_the_plates_wall_lift_the_plate_level(world, arms):
     """With its pads along the plate's wall, the gripper lifts the plate level.
 
-    In the video of the demo (frame at 1.6 s) the right gripper holds the
-    lifted plate level: the rim's ends are 12 px apart in height over 157 px,
-    against 4 px over 154 px on the table, 3 degrees, read to 3 degrees. The
-    wall of the plate leans 50 degrees below its upright rim; between pads
-    that stand upright the rim turns, and the plate hangs 38 degrees.
+    The wall of the plate leans 50 degrees below its upright rim (silhouette
+    of the plate in the demo video's frame at 0.9 s). Between pads that stand
+    upright the plate turns until the wall lies along the pads: it hangs 34
+    degrees with the tool axis 5 degrees from straight down. On the rig the
+    right gripper holds the lifted plate 28 degrees from level (the rig's D455
+    picture in the demo video at 7.0 s, rim 139.6 px by 98.0 px: 26.6 to 29.3
+    degrees over 2 px of reading and the spread of the fitted camera); how
+    far its tool leans there is not shown. With
+    the wall a quarter of an ellipse the plate hangs 11 degrees at this pose.
     """
     directory, ready = world
     arm = arms["right"]
