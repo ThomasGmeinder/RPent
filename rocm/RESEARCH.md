@@ -119,11 +119,21 @@ targets Pi0.5 sends ([L31](TESTING_LEDGER.md#l31)).
   time of a prediction on the Radeon and the spread of Pi0.5's answers to
   one unchanged input are not stored by any run yet
   ([L31](TESTING_LEDGER.md#l31), [L32](TESTING_LEDGER.md#l32)). Every
-  sample so far got its wrist pictures from a camera place the rig does
-  not have; no sample has run with the moved cameras
-  ([L34](TESTING_LEDGER.md#l34)).
+  sample so far got its wrist pictures from the place before
+  [L34](TESTING_LEDGER.md#l34): beside the gripper's flat face, tilted
+  21.5 degrees. That is not the mount of RLinf's photos; whether it is
+  the mount of demo video 03 is not checked
+  ([L35](TESTING_LEDGER.md#l35)). No sample has run with the moved
+  cameras.
 - Which side of the wrist picture is the rig's gripper at? No picture taken
   by a wrist camera of the rig is published ([L34](TESTING_LEDGER.md#l34)).
+- Which wrist camera mount did the rig have in demo video 01? RLinf's
+  photos show the module beside one finger, demo video 03 beside the
+  gripper's flat face; the simulation has the first
+  ([L35](TESTING_LEDGER.md#l35)).
+- Does the wrist lens follow Lumos's intrinsics file? It maps 8 % fewer
+  pixels per radian near the axis than the simulated equidistant lens
+  ([L35](TESTING_LEDGER.md#l35)).
 - Where does the rig's `base_camera` look? Its calibration file and a photo
   give 25 to 34 degrees below the horizontal; Pi0.5 goes to the plate only
   with 59 ([L29](TESTING_LEDGER.md#l29), [L30](TESTING_LEDGER.md#l30)).

@@ -230,11 +230,13 @@ depth = true
 # ends 709 px to 747 px from the middle along the diagonals; an equidistant
 # lens with these two fields ends at 742 px.
 #
-# Where the camera sits on the gripper is not published. It is read off five
-# pictures of the mount: both grippers in RLinf's photos
-# `dual-franka-deploy.jpg` and `dual-franka-deploy-rlinf.jpg` (the rig of
-# RPent's demo "Sorting Dishes After a Goal Change") and RPent's
-# `real-world-demo03.mp4` at 3 s, 18.7 s and 20 s.
+# Where the camera sits on the gripper is not published. It is read off
+# RLinf's photos `dual-franka-deploy.jpg` and `dual-franka-deploy-rlinf.jpg`,
+# which show both grippers.
+# open (22 Dec 2026): RPent's `real-world-demo03.mp4` shows another mount, a
+# grey module beside the gripper's flat face with its long side parallel to
+# the fingers' line, on both arms. Which mount the rig had in
+# `real-world-demo01.mp4` is not determined (TESTING_LEDGER.md, L35).
 # measured in those pictures:
 #   * A flat plate is clamped between the flange and the gripper and sticks
 #     out to one side, at right angles to the tool's axis. The camera module
